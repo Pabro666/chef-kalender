@@ -331,7 +331,7 @@ export function accounts(state, st, year, asOf = D.today()) {
 }
 
 // ---------- Tagesinformationen ----------
-function birthdayMatches(date, iso) {
+export function birthdayMatches(date, iso) {
   if (!date) return false;
   const md = date.startsWith('--') ? date.slice(2) : date.slice(5);
   if (md === '02-29' && !iso.endsWith('02-29')) {
@@ -342,7 +342,7 @@ function birthdayMatches(date, iso) {
   return iso.slice(5) === md;
 }
 
-function eventOccursOn(ev, iso) {
+export function eventOccursOn(ev, iso) {
   const start = ev.date;
   if (!start) return false;
   const end = ev.endDate || start;

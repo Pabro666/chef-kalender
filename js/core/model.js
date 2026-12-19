@@ -133,6 +133,7 @@ export function emptyState() {
       density: 'normal',
       weekStartsMonday: true,
       cashScale: { 200: 1.1, 100: 1.0, 50: 0.941, 20: 0.864, 10: 0.76, 5: 0.717 }, // Gramm je Schein (Excel H113:H117, neue Serie)
+      coinScale: { 200: 8.5, 100: 7.5, 50: 7.8, 20: 5.74, 10: 4.1, 5: 3.92, 2: 3.06, 1: 2.3 }, // Gramm je Münze in Cent (2 €, 1 €, 50 ct …)
       lastBackupAt: null,
     },
     pharmacies: [{ ...DEFAULT_PHARMACY }],
@@ -149,7 +150,7 @@ export function emptyState() {
     overtimeExtra: [],
     // Notdienste: [{id, date, pharmacyId, typeId, apoId, ptaId, driverId, note}]
     duties: [],
-    // Termine: [{id, date, endDate, time, endTime, title, category, staffId, pharmacyId, note, repeat:'none'|'yearly'|'monthly'|'weekly', done}]
+    // Termine: [{id, date, endDate, time, endTime, title, category, staffId, pharmacyId, note, repeat:'none'|'daily'|'weekly'|'monthly'|'yearly', repeatUntil, exDates, private}]
     events: [],
     // Geburtstage/Jahrestage außerhalb des Personals: [{id, name, date:'YYYY-MM-DD' oder '--MM-DD', kind:'privat'|'jubilaeum'|'kunde', note}]
     birthdays: [],

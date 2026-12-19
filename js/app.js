@@ -190,11 +190,16 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'g') { gPressed = true; setTimeout(() => (gPressed = false), 1200); }
 });
 
-window.addEventListener('hashchange', () => { route = parseHash(); if (window.innerWidth <= 900 && ui.sidebar) { ui.sidebar = false; $('.layout')?.classList.add('sidebar-collapsed'); } if (!store.isEmpty()) { renderNav(); renderMain(); main?.focus({ preventScroll: true }); } });
+window.addEventListener('hashchange', () => { route = parseHash(); if (!nav || !main) return; if (window.innerWidth <= 900 && ui.sidebar) { ui.sidebar = false; $('.layout')?.classList.add('sidebar-collapsed'); } if (!store.isEmpty()) { renderNav(); renderMain(); main?.focus({ preventScroll: true }); } });
 window.addEventListener('popstate', () => { route = parseHash(); });
 
 let renderQueued = false;
-store.subscribe((_s, meta) => {
+let lastSettingsYear = null;
+store.subscribe((s, meta) => {
+  // Wird das Standard-Jahr in den Einstellungen geändert, springt die Anzeige dorthin
+  const sy = s?.settings?.year;
+  if (lastSettingsYear !== null && sy && sy !== lastSettingsYear) { ui.year = sy; saveUI(); }
+  lastSettingsYear = sy ?? lastSettingsYear;
   if (renderQueued) return;
   renderQueued = true;
   requestAnimationFrame(() => {
@@ -215,6 +220,7 @@ store.subscribe(applyTheme);
 
 async function start() {
   await store.load();
+  lastSettingsYear = store.get()?.settings?.year ?? null;
   route = parseHash();
   applyTheme();
   render();
