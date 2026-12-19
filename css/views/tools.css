@@ -1,0 +1,56 @@
+/* Werkzeuge */
+.tools-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.tools-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 1100px) { .tools-grid { grid-template-columns: 1fr; } }
+.tools-card h2 { font-size: 1.15rem; }
+.tools-intro { color: var(--text-2); font-size: 13px; }
+.tools-note { font-size: 12.5px; background: var(--surface-2); border-left: 3px solid var(--gold); border-radius: var(--radius-s); padding: 6px 10px; }
+.tools-small { font-size: 12.5px; }
+
+/* Waage */
+.tools-table td, .tools-table th { padding: 6px 10px; }
+.tools-table tbody th { font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--text); background: transparent; position: static; }
+.tools-table tfoot th, .tools-table tfoot td { border-top: 2px solid var(--border-strong); border-bottom: 0; font-size: 15px; background: var(--surface-2); color: var(--text); text-transform: none; letter-spacing: 0; position: static; }
+.tools-total-val { font-size: 1.2rem; }
+.tools-denom { display: inline-block; min-width: 58px; text-align: center; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--surface-3); }
+.tools-denom-notes { background: var(--c-event-soft); }
+.tools-denom-coins { background: var(--c-duty-soft); border-radius: 99px; }
+.tools-gram-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.tools-gram { width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+.tools-count, .tools-euro { font-weight: 600; min-width: 60px; }
+.tools-hint { color: var(--st-relaxed); font-weight: 600; }
+.tools-warn-row { background: var(--st-relaxed-bg); }
+.tools-hint-cell { width: 1%; white-space: nowrap; }
+.tools-coins-toggle { margin: 10px 0 4px; }
+.tools-grand { font-size: 1.1rem; margin-top: 10px; text-align: right; }
+.tools-weights { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-strong); display: flex; flex-direction: column; gap: 10px; }
+.tools-weights h3 { margin: 0; }
+.tools-wtable td, .tools-wtable th { padding: 5px 10px; }
+.tools-wtable tbody th { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); background: transparent; position: static; }
+.tools-est { color: var(--st-relaxed); font-weight: 600; }
+
+/* Ergebnisse */
+.tools-form { margin-bottom: 10px; }
+.tools-result { margin-top: 6px; }
+.tools-big { font-size: 1.8rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--text); }
+.tools-big small { font-size: .9rem; font-weight: 500; color: var(--muted); }
+.tools-big-date { font-size: 1.25rem; }
+.tools-details { margin-top: 8px; }
+.tools-details summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
+.tools-alltable { margin-top: 6px; }
+.tools-sel td { font-weight: 700; background: var(--surface-2); }
+.tools-sub { padding: 10px 0; border-top: 1px solid var(--border); }
+.tools-sub:first-of-type { border-top: 0; padding-top: 0; }
+.tools-sub h3 { font-size: .95rem; margin-bottom: 6px; }
+.tools-inline { gap: 8px; }
+
+/* Zukunft */
+.tools-future { margin-top: 22px; }
+.tools-future h2 { font-size: 1.05rem; color: var(--text-2); }
+.tools-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.tools-tile { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text-2); position: relative; }
+.tools-tile strong { display: block; color: var(--text); font-size: 13.5px; }
+.tools-tile small { display: block; font-size: 12px; }
+.tools-tile-icon { font-size: 22px; line-height: 1; }
+.tools-soon { position: absolute; top: 8px; right: 8px; font-size: 10.5px; }
+.tools-table .num, .tools-alltable .num { text-align: right; }

@@ -1,0 +1,107 @@
+/* Mitarbeiter */
+.staff-head .section-tools { margin-left: auto; }
+.staff-search { width: 230px; }
+.staff-draft-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border-radius: var(--radius); background: var(--st-relaxed-bg); border: 1px solid var(--st-relaxed); }
+
+.staff-groups { display: flex; flex-direction: column; gap: 20px; }
+.staff-group-title { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; margin-bottom: 10px; }
+.staff-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+
+.staff-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--staff-color, var(--border-strong)); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.staff-card:hover { border-color: var(--border-strong); border-left-color: var(--staff-color, var(--border-strong)); }
+.staff-card-gone { opacity: .65; }
+.staff-card-top { display: flex; align-items: flex-start; gap: 6px; }
+.staff-card-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 2px; margin: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; border-radius: 8px; }
+.staff-card-main:hover .staff-card-name { text-decoration: underline; }
+.staff-card-names { display: flex; flex-direction: column; min-width: 0; }
+.staff-card-names .muted { font-size: 12.5px; }
+.staff-card-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.staff-owner { color: var(--gold); }
+.staff-card-tools { display: flex; gap: 0; }
+.staff-card-tools .icon-btn { width: 28px; height: 28px; font-size: 15px; }
+.staff-avatar { flex: none; display: inline-grid; place-items: center; min-width: 36px; height: 36px; padding: 0 6px; border-radius: 10px; color: #fff; font-weight: 700; font-size: 13px; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+.staff-avatar-l { min-width: 44px; height: 44px; font-size: 15px; border-radius: 12px; }
+
+.staff-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.staff-week-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px 0; border-radius: 6px; background: var(--surface-2); position: relative; }
+.staff-week-day:last-child { background: var(--st-closed-bg); }
+.staff-week-wd { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+.staff-week-every { position: absolute; right: 2px; bottom: 1px; font-size: 9.5px; color: var(--text-2); font-weight: 700; }
+.staff-card-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.staff-card-meta .tag { margin: 0; }
+.staff-pill-future { background: var(--st-relaxed-bg); color: var(--st-relaxed); }
+.staff-card-wishes { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.staff-menu { display: flex; flex-direction: column; min-width: 190px; }
+.staff-menu-item { justify-content: flex-start; }
+
+/* Detail */
+.staff-detail-head { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.staff-detail-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; flex: 1; }
+.staff-detail-title h1 { margin: 0; }
+.staff-dirty { font-size: 12.5px; font-weight: 600; color: var(--st-relaxed); background: var(--st-relaxed-bg); padding: 2px 9px; border-radius: 99px; }
+.staff-errors { background: var(--st-under-bg); border: 1px solid var(--st-under); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 12px; }
+.staff-errors ul { margin: 4px 0 0; padding-left: 20px; }
+.staff-invalid { border-color: var(--st-under) !important; }
+.staff-detail-foot { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.staff-small { font-size: 12.5px; }
+.staff-mono { font-family: var(--mono); font-size: 13px; background: var(--surface-2); padding: 1px 6px; border-radius: 5px; }
+.staff-nowrap { flex-wrap: nowrap; }
+.staff-nowrap select { flex: 1; }
+.staff-form .card h3, .staff-vac .card h3 { margin-bottom: 10px; }
+.staff-notes-grid { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.staff-recommend { background: var(--surface-2); border-left: 3px solid var(--gold); padding: 8px 10px; border-radius: 6px; }
+
+/* Wochenplan */
+.staff-plan { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+.staff-plan-versions { grid-row: span 2; }
+.staff-plan-preview { grid-column: 2; }
+@media (max-width: 1100px) {
+  .staff-plan { grid-template-columns: 1fr; }
+  .staff-plan-versions { grid-row: auto; }
+  .staff-plan-preview { grid-column: auto; }
+}
+.staff-versions { display: flex; flex-direction: column; gap: 6px; }
+.staff-version { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.staff-version:hover { background: var(--surface-2); }
+.staff-version.active { border-color: var(--navy-3); box-shadow: inset 3px 0 0 var(--gold); background: var(--surface-2); }
+.staff-version-range { font-weight: 600; }
+.staff-version-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.staff-version-note { font-size: 12px; color: var(--text-2); font-style: italic; }
+.staff-version-codes { display: flex; flex-wrap: wrap; gap: 2px 6px; font: 11px var(--mono); color: var(--text-2); }
+.staff-version-fields { margin-bottom: 12px; }
+.staff-week-table th, .staff-week-table td { padding: 6px 8px; }
+.staff-vac-table tbody th, .staff-week-table tbody th { font-weight: 600; white-space: nowrap; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); background: transparent; position: static; }
+.staff-week-table tr.staff-sunday th, .staff-week-table tr.staff-sunday td { background: color-mix(in srgb, var(--st-closed-bg) 70%, transparent); }
+.staff-shift .btn { min-width: 40px; }
+.staff-shift .btn[data-code="v"][aria-pressed="true"] { background: #075985; border-color: #075985; }
+.staff-shift .btn[data-code="n"][aria-pressed="true"] { background: #5b21b6; border-color: #5b21b6; }
+.staff-shift .btn[data-code="t"][aria-pressed="true"] { background: #1e3a8a; border-color: #1e3a8a; }
+.staff-shift .btn[data-code="frei"][aria-pressed="true"] { background: var(--surface-3); border-color: var(--border-strong); color: var(--text); }
+.staff-anchor { display: flex; flex-direction: column; gap: 2px; }
+.staff-anchor .input { width: 150px; }
+.staff-occ { display: flex; flex-wrap: wrap; gap: 3px; max-width: 290px; }
+.staff-occ-date { font-size: 11.5px; padding: 0 5px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.staff-preview-wrap { overflow-x: auto; }
+.staff-preview { border-collapse: separate; border-spacing: 3px; width: 100%; max-width: 640px; }
+.staff-preview th { font-size: 11.5px; color: var(--muted); font-weight: 600; text-align: center; }
+.staff-preview td { text-align: center; background: var(--surface-2); border-radius: 6px; padding: 3px 2px; }
+.staff-preview td.num { background: none; font-weight: 600; }
+.staff-prev-date { display: block; font-size: 10px; color: var(--muted); }
+.staff-preview td.staff-prev-sun { background: var(--st-closed-bg); }
+.staff-preview td.staff-prev-hol { background: var(--c-holiday-soft); }
+.staff-preview td.staff-prev-today { outline: 2px solid var(--gold); }
+
+/* Urlaub */
+.staff-vac-summary { margin-top: 14px; }
+.staff-vac-formula { margin-top: 10px; }
+.staff-num { width: 110px; }
+.staff-vac-table tr.staff-vac-cur th, .staff-vac-table tr.staff-vac-cur td { background: color-mix(in srgb, var(--gold) 14%, transparent); }
+
+/* Rollen */
+.staff-roles-table td { padding: 5px 6px; }
+.staff-role-short { width: 80px; }
+
+@media (max-width: 700px) {
+  .staff-search { width: 100%; }
+  .staff-cards { grid-template-columns: 1fr; }
+}

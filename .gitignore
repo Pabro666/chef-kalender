@@ -1,0 +1,8 @@
+# Echte Personaldaten niemals ins Repository!
+*.xlsx
+*.xlsm
+*.xls
+chef-kalender-*.json
+chef-kalender-daten.json
+node_modules/
+.DS_Store

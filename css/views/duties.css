@@ -1,0 +1,111 @@
+/* Notdienste */
+.dut-view { display: flex; flex-direction: column; gap: 14px; }
+.dut-view > .page-title { margin-bottom: 0; }
+.dut-head .section-tools { margin-left: auto; }
+.dut-stats .stat { flex: 1 1 130px; }
+.dut-view .tabs { margin-bottom: 0; }
+.dut-body { display: flex; flex-direction: column; gap: 14px; }
+.dut-small { font-size: 12.5px; }
+.dut-center { justify-content: center; margin-top: 8px; }
+
+/* Liste */
+.dut-alert { padding: 10px 14px; border-left: 4px solid var(--st-relaxed); color: var(--st-relaxed); font-weight: 600; }
+.dut-table { font-size: 13.5px; }
+.dut-row { cursor: pointer; }
+.dut-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.dut-row td:first-child { border-left: 4px solid var(--c-duty); }
+.dut-past td { color: var(--muted); }
+.dut-past td:first-child { border-left-color: var(--c-duty-soft); }
+.dut-sun td:first-child b { color: var(--st-under); }
+.dut-next td { background: var(--c-duty-soft); }
+.dut-next-tag { margin-left: 6px; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 99px; background: var(--c-duty); color: #3d2a00; }
+.dut-note { min-width: 110px; max-width: 220px; overflow-wrap: break-word; color: var(--text-2); }
+.dut-custom { color: var(--muted); font-size: 10px; margin-left: 2px; }
+.dut-hints { white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.dut-hint { cursor: help; margin-right: 2px; }
+.dut-hint-text { color: var(--st-relaxed); }
+.dut-w-bad, .dut-w-bad.dut-hint { color: var(--st-under); }
+.dut-w-warn { color: var(--st-relaxed); }
+.dut-w-info { color: var(--st-over); }
+.dut-okmark { color: var(--st-over); }
+.dut-sum td { background: var(--surface-2); border-top: 2px solid var(--border-strong); }
+
+/* Dialoge */
+.dut-dialog .form-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.dut-warns { list-style: none; margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.dut-ok { color: var(--st-over); margin: 0; font-size: 13px; }
+.dut-bulk textarea { min-height: 110px; font-family: var(--font); }
+.dut-bulk-table { max-height: 34vh; }
+.dut-bulk-table .table td { padding: 5px 10px; }
+.dut-off td { opacity: .45; text-decoration: line-through; }
+.dut-mini-warn { color: var(--st-relaxed); cursor: help; font-size: 12.5px; }
+
+/* Jahresübersicht */
+.dut-year { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 22px; }
+@media (max-width: 1200px) { .dut-year { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 860px) { .dut-year { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 520px) { .dut-year { grid-template-columns: 1fr; } }
+.dut-month-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.dut-count { min-width: 20px; text-align: center; font-size: 11.5px; font-weight: 700; border-radius: 99px; background: var(--c-duty); color: #3d2a00; padding: 0 6px; }
+.dut-mc { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.dut-mc-wd { font-size: 10.5px; text-align: center; color: var(--muted); font-weight: 600; }
+.dut-mc-day { all: unset; box-sizing: border-box; text-align: center; font-size: 12px; line-height: 24px; height: 24px; border-radius: 5px; cursor: pointer; color: var(--text); font-variant-numeric: tabular-nums; }
+.dut-mc-day:hover { background: var(--surface-3); }
+.dut-mc-day:focus-visible { outline: 2px solid var(--focus); }
+.dut-mc-sun { background: color-mix(in srgb, var(--c-sunday) 35%, transparent); }
+.dut-mc-hol { background: var(--c-holiday-soft); }
+.dut-mc-duty { background: var(--c-duty); color: #3d2a00; font-weight: 700; }
+.dut-mc-duty:hover { background: var(--c-duty); filter: brightness(.93); }
+.dut-mc-today { box-shadow: inset 0 0 0 2px var(--st-over); }
+.dut-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.dut-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.dut-legend i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
+.dut-lg-duty { background: var(--c-duty); }
+.dut-lg-hol { background: var(--c-holiday-soft); border: 1px solid var(--c-holiday); }
+.dut-lg-sun { background: color-mix(in srgb, var(--c-sunday) 35%, transparent); border: 1px solid var(--c-sunday); }
+.dut-dist td { padding: 4px 6px; }
+.dut-bar-cell { width: 30%; min-width: 60px; }
+.dut-bar { display: block; height: 8px; border-radius: 99px; background: var(--c-duty); min-width: 2px; }
+.dut-months-chart { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; height: 150px; align-items: end; }
+.dut-mbar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 2px; }
+.dut-mbar-fill { width: 70%; background: var(--c-duty); border-radius: 4px 4px 0 0; min-height: 0; }
+.dut-mbar-val { font-size: 11px; font-weight: 700; color: var(--text-2); }
+.dut-mbar-lbl { font-size: 10.5px; color: var(--muted); }
+
+/* Stunden & Einstellungen */
+.dut-types-table td { padding: 6px 10px; }
+.dut-label-input { width: 100%; min-width: 180px; }
+.dut-hours-input { width: 80px; text-align: right; }
+.dut-wd-toggle { display: inline-flex; gap: 2px; }
+.dut-wd { all: unset; box-sizing: border-box; width: 30px; height: 26px; text-align: center; line-height: 24px; font-size: 12px; font-weight: 600; border-radius: 6px; border: 1px solid var(--border-strong); color: var(--text-2); cursor: pointer; background: var(--surface); }
+.dut-wd:hover { background: var(--surface-2); }
+.dut-wd.on { background: var(--c-duty); border-color: var(--c-duty); color: #3d2a00; }
+.dut-wd:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.dut-credit p { margin: 6px 0 0; }
+
+/* Tarif */
+.dut-quote { margin: 0 0 10px; padding: 8px 12px; border-left: 4px solid var(--gold); background: var(--surface-2); border-radius: 0 8px 8px 0; font-size: 13px; color: var(--text-2); }
+.dut-calc .form-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-bottom: 12px; }
+.dut-perc { margin-bottom: 12px; }
+.dut-perc summary { cursor: pointer; font-weight: 600; color: var(--text-2); margin-bottom: 8px; }
+.dut-calc-out { display: flex; flex-direction: column; gap: 10px; }
+.dut-calc-out .stat { flex: 1 1 160px; }
+.dut-calc-table tfoot td { border-top: 2px solid var(--border-strong); }
+
+@media (max-width: 700px) {
+  .dut-note, .dut-hints { display: none; }
+  .dut-table { font-size: 12.5px; }
+}
+
+@media print {
+  body.print-notdienste .topbar, body.print-notdienste .sidebar, body.print-notdienste .toast-host { display: none !important; }
+  body.print-notdienste .layout { display: block; }
+  body.print-notdienste .main { padding: 0; }
+  .dut-noprint { display: none !important; }
+  .dut-view .card, .dut-view .table-wrap, .dut-view .stat { box-shadow: none; break-inside: avoid; }
+  .dut-mc-duty, .dut-row td:first-child, .dut-bar, .dut-mbar-fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Zahlen rechtsbündig (überstimmt .table td { text-align:left }) */
+.dut-view td.num, .dut-view th.num, .dut-dialog td.num, .dut-bulk td.num { text-align: right; }
+.dut-calc-template { grid-column: 1 / -1; }

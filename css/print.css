@@ -1,0 +1,66 @@
+/* Druck (wird nur mit media="print" geladen). Planer: ein Monat auf A4 quer. */
+@page { size: A4 landscape; margin: 8mm; }
+
+/* Immer helle Farben drucken – auch wenn die App im Dunkelmodus läuft */
+html[data-theme] {
+  --bg: #fff; --surface: #fff; --surface-2: #f3f4f7; --surface-3: #e7e9ef; --border: #b9bfcc; --border-strong: #7d8597;
+  --text: #000; --text-2: #222; --muted: #555;
+  --st-under-bg: #fde2e2; --st-relaxed-bg: #fff1d6; --st-ok-bg: #fff3b0; --st-over-bg: #dcfce7; --st-closed-bg: #eceef3;
+  --c-holiday-soft: #ffd6d6; --c-custom-soft: #ffe0f4; --c-event-soft: #dcf7dc; --c-birthday-soft: #e0efff; --c-duty-soft: #fff0c2;
+  --c-school: #cdffd3; --c-sunday: #bfbfbf; --c-today: #99ff66; --c-week: #ffff99;
+  color-scheme: light;
+}
+
+* { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+html, body { background: #fff !important; color: #000; height: auto; }
+body { font-size: 10pt; }
+
+/* App-Hülle und Bedienelemente ausblenden */
+.topbar, .sidebar, .skip-link, .toast-host, .popover, .modal-backdrop, .backup-reminder,
+button, .btn, .icon-btn, select, input[type="search"], .no-print,
+.pl-bar, .pl-palette, .pl-legend, .pl-chips, .pl-titlebar h1 { display: none !important; }
+.layout, .layout.sidebar-collapsed { display: block !important; min-height: 0; }
+.main { padding: 0 !important; }
+.card { box-shadow: none !important; break-inside: avoid; }
+.print-only { display: block !important; }
+a { color: #000; text-decoration: none; }
+textarea { border: 0 !important; resize: none !important; overflow: hidden !important; }
+
+/* ---------- Planer ---------- */
+.pl-print-head { display: flex !important; align-items: baseline; gap: 12px; margin-bottom: 3mm; border-bottom: 1.5pt solid #1b2a4a; padding-bottom: 1.5mm; }
+.pl-print-head strong { font-size: 15pt; }
+.pl-print-head span { font-size: 11pt; font-weight: 600; }
+.pl-print-head small { margin-left: auto; color: #555; }
+.pl-titlebar { display: none !important; }
+
+.pl-wrap { overflow: visible !important; max-height: none !important; min-height: 0 !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+.pl-table { width: 100% !important; min-width: 0 !important; font-size: 7.5pt; }
+.pl-table thead, .pl-table tfoot { position: static !important; }
+.pl-table th.name, .pl-table .sum { position: static !important; }
+.pl-table colgroup col:first-child { width: 30mm !important; }
+.pl-table td, .pl-table th { border-color: #9aa1b0 !important; }
+.pl-table td.c { height: 4.9mm !important; font-size: 8pt; }
+.pl-table th.pn { height: 4.9mm; font-size: 8pt; }
+.pl-table th.pn small { display: none; }
+.pl-table tr.grp > * { height: 4mm; }
+.pl-table td.bc { height: 4.2mm; font-size: 7pt; }
+.pl-table tr.r-amp td, .pl-table tr.r-ev td, .pl-table tr.r-kw td { height: 3mm; }
+.pl-table td.c.sel, .pl-table td.c.kf { outline: 0 !important; box-shadow: none !important; filter: none !important; }
+.pl-table td.c.sel::before { display: none; }
+.pl-table tr, .pl-table td { break-inside: avoid; }
+/* Wochenmarkierung "heute/aktuelle Woche" beim Drucken weglassen – Plan soll neutral aussehen */
+.pl-table td.wk:not(.ho):not(.su):not(.cu) { background: #fff; }
+.pl-table td.c.td:not(.ho):not(.su):not(.cu), .pl-table td.bc.td { border-left-color: #9aa1b0 !important; border-right-color: #9aa1b0 !important; }
+.pl-table td.c.td:not(.ho):not(.su):not(.cu) { background: #fff; }
+.pl-table thead td.wk:not(.ho):not(.su):not(.cu) { background: #f3f4f7; }
+.pl-table thead td.td:not(.ho):not(.su):not(.cu) { background: #f3f4f7; border-color: #9aa1b0 !important; font-weight: 700; }
+
+.pl-below { display: grid !important; grid-template-columns: 2fr 1fr; gap: 4mm; margin-top: 3mm; break-inside: avoid; }
+.pl-below .card { padding: 2mm 3mm; border: 1px solid #9aa1b0; }
+.pl-below h3 { font-size: 10pt; margin-bottom: 1mm; }
+.pl-below small { display: none; }
+.pl-note { min-height: 0 !important; height: auto; font-size: 9pt; padding: 0 !important; }
+.pl-month-list ul { max-height: none !important; overflow: visible; font-size: 8.5pt; }
+.pl-note::placeholder { color: transparent; }
+.pl-note-card:has(.pl-note:placeholder-shown) { display: none; }
+.pl-below:has(.pl-note:placeholder-shown) { grid-template-columns: 1fr; }

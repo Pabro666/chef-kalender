@@ -1,0 +1,189 @@
+// Datenmodell: Standardwerte, Kürzel (Codes), Rollen, leerer Zustand, Migrationen.
+// Der komplette Zustand ist ein einfaches JSON-Objekt (siehe docs/ARCHITEKTUR.md).
+
+export const SCHEMA_VERSION = 1;
+
+export const uid = (p = 'id') => `${p}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`;
+
+/**
+ * Kürzel für Kalendereinträge – entsprechen der Legende der Excel (K10:O22).
+ * work:     welcher Teil des Tages gearbeitet wird ('vm' | 'nm' | 'full' | null)
+ * absent:   welcher Teil fehlt ('vm' | 'nm' | 'full' | null) – bei Teil-Abwesenheit bleibt der Rest der Planschicht bestehen
+ * vacation: zählt als Urlaubstag (1 / 0,5 / 0)
+ * sick:     zählt als Krankheitstag (1 / 0,5 / 0)
+ * request:  Urlaubsanfrage (noch nicht genehmigt)
+ */
+export const DEFAULT_CODES = [
+  { id: 't', label: 'Ganzer Tag', group: 'Schicht', work: 'full', color: '#dbeafe', text: '#1e3a8a', system: true },
+  { id: 'v', label: 'Vormittag', group: 'Schicht', work: 'vm', color: '#e0f2fe', text: '#075985', system: true },
+  { id: 'n', label: 'Nachmittag', group: 'Schicht', work: 'nm', color: '#ede9fe', text: '#5b21b6', system: true },
+  { id: 'u', label: 'Urlaub', group: 'Urlaub', absent: 'full', vacation: 1, color: '#92d050', text: '#14320a', system: true },
+  { id: 'uv', label: 'Urlaub Vormittag', group: 'Urlaub', absent: 'vm', vacation: 0.5, color: '#b7e38a', text: '#14320a', system: true },
+  { id: 'un', label: 'Urlaub Nachmittag', group: 'Urlaub', absent: 'nm', vacation: 0.5, color: '#b7e38a', text: '#14320a', system: true },
+  { id: 'ul', label: 'Urlaub ohne Berechnung', group: 'Urlaub', absent: 'full', vacation: 0, color: '#d9f2c4', text: '#14320a', system: true },
+  { id: '?', label: 'Urlaubsanfrage', group: 'Urlaub', absent: 'full', vacation: 1, request: true, color: '#ffccff', text: '#701a75', system: true },
+  { id: 'k', label: 'Krank', group: 'Krank', absent: 'full', sick: 1, color: '#ff0000', text: '#ffffff', system: true },
+  { id: 'kv', label: 'Krank Vormittag', group: 'Krank', absent: 'vm', sick: 0.5, color: '#ff6b6b', text: '#ffffff', system: true },
+  { id: 'kn', label: 'Krank Nachmittag', group: 'Krank', absent: 'nm', sick: 0.5, color: '#ff6b6b', text: '#ffffff', system: true },
+  { id: 'kh', label: 'Krank halber Tag', group: 'Krank', absent: 'full', sick: 0.5, color: '#ff9b9b', text: '#7f1d1d', system: true },
+  { id: 'f', label: 'Frei / Überstundenabbau', group: 'Sonstiges', absent: 'full', color: '#e5e7eb', text: '#374151', system: false },
+  { id: 's', label: 'Schule / Fortbildung', group: 'Sonstiges', absent: 'full', color: '#fde68a', text: '#78350f', system: false },
+  { id: '-', label: 'Nicht da (ohne Grund)', group: 'Sonstiges', absent: 'full', color: '#f3f4f6', text: '#6b7280', system: true },
+];
+
+/** Rollen/Berufsgruppen. staffing: zu welcher Besetzungsgruppe die Rolle zählt. inTotal: zählt zur Gesamtbesetzung. */
+export const DEFAULT_ROLES = [
+  { id: 'apo', name: 'Apotheker/in', short: 'Apo', staffing: 'apo', inTotal: true, color: '#1d4ed8' },
+  { id: 'pta', name: 'PTA', short: 'PTA', staffing: 'pta', inTotal: true, color: '#0f766e' },
+  { id: 'pka', name: 'PKA', short: 'PKA', staffing: 'pta', inTotal: true, color: '#7c3aed' },
+  { id: 'azubi', name: 'Auszubildende/r', short: 'Azubi', staffing: null, inTotal: false, color: '#ca8a04' },
+  { id: 'fahrer', name: 'Fahrer/Bote', short: 'Fahrer', staffing: null, inTotal: false, color: '#9a3412' },
+  { id: 'reinigung', name: 'Reinigung', short: 'Rein.', staffing: null, inTotal: false, color: '#64748b' },
+];
+
+/** Besetzungs-Kennzahlen (Zeilen der Soll-Besetzung in der Excel B20:B25) */
+export const METRICS = [
+  { id: 'vm', label: 'Vormittag gesamt', short: 'VM', half: 'vm', group: 'total' },
+  { id: 'nm', label: 'Nachmittag gesamt', short: 'NM', half: 'nm', group: 'total' },
+  { id: 'vPta', label: 'Vormittag PTA/PKA', short: 'V-PTA', half: 'vm', group: 'pta' },
+  { id: 'nPta', label: 'Nachmittag PTA/PKA', short: 'N-PTA', half: 'nm', group: 'pta' },
+  { id: 'vApo', label: 'Vormittag Apotheker', short: 'V-Apo', half: 'vm', group: 'apo' },
+  { id: 'nApo', label: 'Nachmittag Apotheker', short: 'N-Apo', half: 'nm', group: 'apo' },
+];
+
+/** Soll-Besetzung aus der Excel (B18:I25). null = kein Bedarf (in der Excel -1). Index 0 = Montag. */
+export const DEFAULT_TARGETS = {
+  vm: [5, 5, 5, 5, 5, 3, null],
+  nm: [4, 4, null, 4, 3, null, null],
+  vPta: [3, 3, 3, 3, 3, 2, null],
+  nPta: [2, 3, null, 2, 2, null, null],
+  vApo: [1, 1, 1, 1, 1, 1, null],
+  nApo: [1, 1, null, 1, 1, null, null],
+};
+
+/** Notdienst-Zeitfenster/Stunden (Excel J46:L55) */
+export const DEFAULT_DUTY_TYPES = [
+  { id: 'wt_abend', label: 'Mo–Fr 18:30–22:00', days: [0, 1, 2, 3, 4], hours: 3.5 },
+  { id: 'wt_nacht', label: 'Mo–Fr 22:00–8:30', days: [0, 1, 2, 3, 4], hours: 6 },
+  { id: 'wt_ab1830', label: 'Mo–Fr ab 18:30 (komplett)', days: [0, 1, 2, 3, 4], hours: 9.5 },
+  { id: 'mi_ab13', label: 'Mi/Sa ab 13:00', days: [2, 5], hours: 15 },
+  { id: 'mi_13_22', label: 'Mi 13:00–22:00', days: [2], hours: 9 },
+  { id: 'so_tag', label: 'So 9:00–18:30', days: [6], hours: 9.5 },
+  { id: 'so_nacht', label: 'So 18:30–8:30', days: [6], hours: 9.5 },
+  { id: 'so_komplett', label: 'So komplett', days: [6], hours: 19 },
+];
+
+export const DEFAULT_PHARMACY = { id: 'ph_main', name: 'Luisen-Apotheke', short: 'LA', color: '#1b2a4a', active: true };
+
+/** Leerer Wochenplan: pro Wochentag eine Regel {code, every, anchor} */
+export function emptyWeek() {
+  return Array.from({ length: 7 }, () => ({ code: '', every: 1, anchor: null }));
+}
+
+export function newStaff(partial = {}) {
+  return {
+    id: uid('st'),
+    name: '',
+    short: '',
+    roleId: 'pta',
+    pharmacyIds: [DEFAULT_PHARMACY.id],
+    homePharmacyId: DEFAULT_PHARMACY.id,
+    active: true,
+    startDate: '',
+    endDate: '',
+    birthday: '', // YYYY-MM-DD oder --MM-DD
+    weeklyHours: null,
+    color: '',
+    notes: '',
+    wishes: '', // z.B. Blumenwünsche
+    isOwner: false, // "Chef"/"Ich"
+    canDoDuty: false, // Notdienstfähig
+    vacation: {
+      base: 34, // Basistage bei 6-Tage-Woche (Excel: 34 bzw. 33)
+      daysPerWeek: null, // Arbeitstage pro Woche; null = automatisch aus dem Wochenplan (jede n-te Woche zählt 1/n)
+      override: {}, // {jahr: tage} manuell festgelegter Anspruch
+      carryOver: {}, // {jahr: resturlaub aus vorjahr}
+      selfDeclared: {}, // {jahr: "Urlaub selbsternannt"}
+    },
+    // Wochenpläne mit Gültigkeit – erlaubt Änderungen wie "ab Mai freitags erst ab 13:30"
+    schedules: [{ id: uid('sc'), validFrom: '', week: emptyWeek(), note: '' }],
+    sortOrder: 0,
+    ...partial,
+  };
+}
+
+export function emptyState() {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    createdAt: new Date().toISOString(),
+    settings: {
+      year: new Date().getFullYear(),
+      state: 'NW',
+      ownerName: 'Chef',
+      holidaysClosed: true, // an gesetzlichen Feiertagen keine Soll-Besetzung
+      schoolHolidayRelaxVm: true, // Excel F18: "in Ferienzeiten Unterschreitung vormittags ok"
+      partialAbsenceKeepsRest: true, // "uv" an einem "t"-Tag: nachmittags trotzdem da
+      requestCountsAsAbsent: false, // Urlaubsanfrage zählt in der Besetzung schon als abwesend?
+      customDays: null, // null = Standard-Brauchtumstage
+      disabledHolidays: [],
+      dutyTypes: DEFAULT_DUTY_TYPES,
+      dutyCreditsOvertime: false,
+      vacationRounding: 'floor05', // floor05 | nearest05 | up1 | law | none
+      theme: 'auto',
+      density: 'normal',
+      weekStartsMonday: true,
+      cashScale: { 200: 1.1, 100: 1.0, 50: 0.941, 20: 0.864, 10: 0.76, 5: 0.717 }, // Gramm je Schein (Excel H113:H117, neue Serie)
+      lastBackupAt: null,
+    },
+    pharmacies: [{ ...DEFAULT_PHARMACY }],
+    roles: DEFAULT_ROLES.map((r) => ({ ...r })),
+    codes: DEFAULT_CODES.map((c) => ({ ...c })),
+    // Soll-Besetzung je Apotheke
+    targets: { [DEFAULT_PHARMACY.id]: structuredClone(DEFAULT_TARGETS) },
+    // Ausnahmen der Soll-Besetzung für einzelne Tage: {iso: {pharmacyId: {metric: wert|null}}}
+    targetOverrides: {},
+    staff: [],
+    // Kalendereinträge: entries[staffId][iso] = {code?, hours?, note?, pharmacyId?}
+    entries: {},
+    // Überstunden-Sondereintragungen: [{id, staffId, date, hours, note}]
+    overtimeExtra: [],
+    // Notdienste: [{id, date, pharmacyId, typeId, apoId, ptaId, driverId, note}]
+    duties: [],
+    // Termine: [{id, date, endDate, time, endTime, title, category, staffId, pharmacyId, note, repeat:'none'|'yearly'|'monthly'|'weekly', done}]
+    events: [],
+    // Geburtstage/Jahrestage außerhalb des Personals: [{id, name, date:'YYYY-MM-DD' oder '--MM-DD', kind:'privat'|'jubilaeum'|'kunde', note}]
+    birthdays: [],
+    // Schulferien: [{id, name, start, end}]
+    schoolHolidays: [],
+    // Notizen/Infos: [{id, text, from, to, pinned, staffId}]
+    infos: [],
+    // Monatsnotizen: {'2028-05': 'Text'}
+    monthNotes: {},
+  };
+}
+
+/** Bringt einen geladenen Zustand auf den aktuellen Stand (fehlende Felder ergänzen). */
+export function migrate(s) {
+  const base = emptyState();
+  if (!s || typeof s !== 'object') return base;
+  const out = { ...base, ...s };
+  out.settings = { ...base.settings, ...(s.settings || {}) };
+  for (const k of ['pharmacies', 'roles', 'codes', 'staff', 'overtimeExtra', 'duties', 'events', 'birthdays', 'schoolHolidays', 'infos']) {
+    if (!Array.isArray(out[k])) out[k] = base[k];
+  }
+  // neue Standard-Codes/Rollen ergänzen, ohne Nutzeränderungen zu überschreiben
+  for (const c of DEFAULT_CODES) if (!out.codes.some((x) => x.id === c.id)) out.codes.push({ ...c });
+  for (const r of DEFAULT_ROLES) if (!out.roles.some((x) => x.id === r.id)) out.roles.push({ ...r });
+  if (!out.pharmacies.length) out.pharmacies = [{ ...DEFAULT_PHARMACY }];
+  out.targets = out.targets || {};
+  for (const p of out.pharmacies) if (!out.targets[p.id]) out.targets[p.id] = structuredClone(DEFAULT_TARGETS);
+  out.entries = out.entries || {};
+  out.targetOverrides = out.targetOverrides || {};
+  out.monthNotes = out.monthNotes || {};
+  out.staff = out.staff.map((st) => {
+    const d = newStaff();
+    return { ...d, ...st, vacation: { ...d.vacation, ...(st.vacation || {}) }, schedules: st.schedules?.length ? st.schedules : d.schedules };
+  });
+  out.schemaVersion = SCHEMA_VERSION;
+  return out;
+}
