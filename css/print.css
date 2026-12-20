@@ -45,6 +45,15 @@ textarea { border: 0 !important; resize: none !important; overflow: hidden !impo
 .pl-table tr.grp > * { height: 4mm; }
 .pl-table td.bc { height: 4.2mm; font-size: 7pt; }
 .pl-table tr.r-amp td, .pl-table tr.r-ev td, .pl-table tr.r-kw td { height: 3mm; }
+/* Tagesinfo-Zeile und Markierungen mitdrucken */
+.pl-table tr.r-dn td { height: 3.4mm; font-size: 6pt; }
+.pl-table thead tr.r-dn td.hdn { background: var(--c-daynote) !important; color: #000 !important; }
+.pl-table tr.r-dn td:not(.hdn):hover::after { content: none; }
+.pl-table td.c.mkd { box-shadow: inset 0 0 0 1.6pt var(--mk) !important; }
+.pl-table td.c.mkd.sel { box-shadow: inset 0 0 0 1.6pt var(--mk) !important; }
+.pl-table .mkc { border-bottom-width: 2.2mm; border-left-width: 2.2mm; }
+.pl-month-list li.pl-ml-daynote { background: #fff6d0 !important; }
+.day-note-box { background: #fff6d0 !important; border-color: #c9a227 !important; }
 .pl-table td.c.sel, .pl-table td.c.kf { outline: 0 !important; box-shadow: none !important; filter: none !important; }
 .pl-table td.c.sel::before { display: none; }
 .pl-table tr, .pl-table td { break-inside: avoid; }

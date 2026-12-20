@@ -2,7 +2,7 @@
 // Ersetzt das Excel-Hauptraster. Das Raster wird als HTML-Text gebaut (schnell, auch 15 × 366 Zellen)
 // und über wenige delegierte Ereignis-Listener bedient (kein Listener pro Zelle).
 import { h, modal, toast, popover, closePopover, esc, num, field, select, checkbox, input } from '../ui/dom.js';
-import { codePicker, dayDetails, codeChip, statusBadge } from '../ui/common.js';
+import { codePicker, dayDetails, codeChip, statusBadge, editDayNote, markColors } from '../ui/common.js';
 import * as E from '../core/engine.js';
 import * as D from '../core/dates.js';
 import { METRICS } from '../core/model.js';
@@ -14,6 +14,7 @@ const mem = {
   q: '', // Namenssuche
   paintOn: false,
   paintCode: null, // null = nichts gewählt, '' = Radiergummi
+  paintMark: null, // null = keine Markierung gewählt, 'm1'..'m6' = Markierung, '' = Markierung entfernen
   skip: true, // bei Abwesenheit freie Tage / So / Feiertage überspringen
   legend: false,
   focus: null, // {sid, iso} – Tastatur-Fokus
@@ -70,7 +71,7 @@ function setEntry(draft, sid, iso, fn) {
   const map = (draft.entries[sid] ||= {});
   const e = { ...(map[iso] || {}) };
   fn(e);
-  for (const k of ['code', 'note', 'pharmacyId']) if (!e[k]) delete e[k];
+  for (const k of ['code', 'note', 'pharmacyId', 'mark']) if (!e[k]) delete e[k];
   if (!Number(e.hours)) delete e.hours;
   if (Object.keys(e).length) map[iso] = e; else delete map[iso];
   if (!Object.keys(map).length) delete draft.entries[sid];
@@ -251,10 +252,21 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
     for (const e of m.info.events) items.push(['ev', 'Termin: ' + (e.time ? e.time + ' ' : '') + e.title]);
     for (const b of m.info.birthdays) items.push(['bd', '🎂 ' + b.name + (b.age ? ` (${b.age})` : '')]);
     for (const d of m.duties) items.push(['du', 'Notdienst: ' + dutyNames(state, d)]);
+    if (m.info.note) items.push(['dn', '📝 ' + m.info.note]);
     const max = compact ? 2 : 4;
-    const marks = items.slice(0, max).map(([k]) => `<i class="mk mk-${k}"></i>`).join('') + (items.length > max ? `<i class="mk-more">+</i>` : '');
+    const dots = items.filter(([k]) => k !== 'dn');
+    const marks = dots.slice(0, max).map(([k]) => `<i class="mk mk-${k}"></i>`).join('') + (dots.length > max ? `<i class="mk-more">+</i>` : '');
     const tip = items.length ? D.fmt(m.iso, { weekday: true }) + '\n' + items.map((x) => x[1]).join('\n') : '';
     out.push(`<td class="eh${m.cls}" data-i="${i}"${tip ? ` title="${esc(tip)}"` : ''}>${marks}</td>`);
+  }
+  out.push('<td class="sum s1"></td><td class="sum s2"></td><td class="sum s3"></td></tr>');
+  // Tagesinfo
+  out.push('<tr class="r-dn"><th class="name corner" title="Tagesinfo: kurze Notiz zum Tag – Feld anklicken zum Schreiben">Info</th>');
+  for (let i = 0; i < n; i++) {
+    const m = meta[i];
+    const note = m.info.note;
+    const tip = note ? `📝 Tagesinfo · ${D.fmt(m.iso, { weekday: true })}\n${note}\n(Klicken zum Bearbeiten)` : `Tagesinfo für ${D.fmt(m.iso, { weekday: true })} schreiben (klicken)`;
+    out.push(`<td class="nh${m.cls}${note ? ' hdn' : ''}" data-i="${i}" title="${esc(tip)}">${note ? (compact ? '<span class="dn dn-i">i</span>' : `<span class="dn">${esc(note)}</span>`) : ''}</td>`);
   }
   out.push('<td class="sum s1"></td><td class="sum s2"></td><td class="sum s3"></td></tr>');
   // KW
@@ -273,6 +285,7 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
     const tip = [D.fmt(m.iso, { long: true })];
     if (m.info.school) { cls += ' sf'; tip.push('Schulferien: ' + (m.info.school.name || '')); }
     if (m.duties.length) { cls += ' nd'; for (const d of m.duties) tip.push('Notdienst: ' + dutyNames(state, d)); }
+    if (m.info.note) tip.push('📝 ' + m.info.note);
     out.push(`<td class="dh${cls}" data-i="${i}" title="${esc(tip.join('\n'))}">${Number(m.iso.slice(8))}</td>`);
   }
   out.push('<td class="sum s1"></td><td class="sum s2"></td><td class="sum s3"></td></tr>');
@@ -290,6 +303,7 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
   out.push('<tbody>');
   let si = 0;
   const first = R.days[0], lastD = R.days.at(-1);
+  const markById = new Map(markColors(state).map((m) => [m.id, m]));
   for (const g of groups) {
     out.push(`<tr class="grp" data-role="${esc(g.role.id)}"><th class="name grp-name"${g.role.color ? ` style="--rc:${esc(g.role.color)}"` : ''}>${esc(g.role.name)} <small>${g.members.length}</small></th><td class="grp-fill" colspan="${n}"></td><td class="sum s1"></td><td class="sum s2"></td><td class="sum s3"></td></tr>`);
     for (const st of g.members) {
@@ -329,6 +343,13 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
           tip.push(`${fmtHours(hrs)} Std.`);
         }
         if (e?.note) { inner += '<i class="nt"></i>'; tip.push('Notiz: ' + e.note); }
+        const mk = e?.mark ? markById.get(e.mark) : null;
+        if (mk) {
+          cls += ' mkd';
+          style += (style ? ';' : '') + `--mk:${esc(mk.color)}`;
+          inner += '<i class="mkc"></i>';
+          tip.push('🏷 Markierung: ' + (mk.label || mk.id));
+        }
         if (e?.pharmacyId && cur.ctx.multiPharmacy) { const ph = E.getPharmacy(state, e.pharmacyId); if (ph) tip.push('Einsatz: ' + ph.name); }
         if (m.dutyStaff.has(st.id)) {
           cls += ' dt';
@@ -426,22 +447,39 @@ function buildPalette(state) {
       style: { background: c.color, color: c.text || '#000' },
       onclick: () => setPaintCode(c.id),
     }, h('b', c.id), h('span', c.label))),
-    h('button.pl-pal-code.pl-eraser', { type: 'button', dataset: { code: '' }, 'aria-pressed': String(mem.paintCode === ''), title: 'Radiergummi: Eintrag löschen (Plan gilt wieder)', onclick: () => setPaintCode('') }, '⌫ Radiergummi'),
+    h('button.pl-pal-code.pl-eraser', { type: 'button', dataset: { code: '' }, 'aria-pressed': String(mem.paintCode === ''), title: 'Radiergummi: Kürzel löschen (Plan gilt wieder) – Markierungen bleiben', onclick: () => setPaintCode('') }, '⌫ Radiergummi'),
+    h('span.pl-pal-sep'),
+    h('span.pl-pal-label', 'Markieren:'),
+    markColors(state).map((m, i) => h('button.pl-pal-mark', {
+      type: 'button', title: `Markierung „${m.label || i + 1}“ malen (Umschalt+${i + 1})`, dataset: { mark: m.id }, 'aria-pressed': String(mem.paintMark === m.id),
+      style: `--mk:${m.color}`, onclick: () => setPaintMark(m.id),
+    }, h('i.mark-dot'), h('span', m.label || String(i + 1)))),
+    h('button.pl-pal-mark.pl-mark-eraser', { type: 'button', dataset: { mark: '' }, 'aria-pressed': String(mem.paintMark === ''), title: 'Markierungen entfernen (Kürzel bleiben)', onclick: () => setPaintMark('') }, '✕ Markierung weg'),
     h('button.btn.btn-small.btn-ghost', { onclick: () => togglePaint(cur.root.querySelector('.pl-paint-toggle')) }, 'Malmodus beenden'));
   return pal;
 }
 
 function togglePaint(btn) {
   mem.paintOn = !mem.paintOn;
-  if (!mem.paintOn) mem.paintCode = null;
+  if (!mem.paintOn) { mem.paintCode = null; mem.paintMark = null; }
   btn?.setAttribute('aria-pressed', String(mem.paintOn));
   cur.root.querySelector('.pl-palette')?.classList.toggle('hidden', !mem.paintOn);
   cur.root.querySelector('.planner-view')?.classList.toggle('painting', mem.paintOn);
-  if (mem.paintOn && mem.paintCode === null) toast('Malmodus: Wähle oben ein Kürzel und streiche dann über die Tage.', { timeout: 3000 });
+  if (mem.paintOn && mem.paintCode === null && mem.paintMark === null) toast('Malmodus: Wähle oben ein Kürzel oder eine Markierung und streiche dann über die Tage.', { timeout: 3000 });
 }
 function setPaintCode(code) {
   mem.paintCode = code;
-  for (const b of cur.root.querySelectorAll('.pl-pal-code')) b.setAttribute('aria-pressed', String(b.dataset.code === code));
+  mem.paintMark = null;
+  syncPalette();
+}
+function setPaintMark(mark) {
+  mem.paintMark = mark;
+  mem.paintCode = null;
+  syncPalette();
+}
+function syncPalette() {
+  for (const b of cur.root.querySelectorAll('.pl-pal-code')) b.setAttribute('aria-pressed', String(b.dataset.code === mem.paintCode));
+  for (const b of cur.root.querySelectorAll('.pl-pal-mark')) b.setAttribute('aria-pressed', String(b.dataset.mark === mem.paintMark));
 }
 
 function buildLegend(state) {
@@ -452,7 +490,10 @@ function buildLegend(state) {
       h('span.lg-item', h('span.code-chip.code-small.code-planned', 't'), 'gestrichelt = laut Wochenplan'))),
     h('div.lg-block', h('h3', 'Tage'), h('div.lg-codes',
       sw('lg-su', 'Sonntag'), sw('lg-ho', 'Feiertag'), sw('lg-cu', 'Brauchtum'), sw('lg-td', 'Heute'), sw('lg-wk', 'Aktuelle Woche'),
-      sw('lg-sf', 'Schulferien'), sw('lg-nd', 'Notdienst'), sw('lg-out', 'nicht beschäftigt'))),
+      sw('lg-sf', 'Schulferien'), sw('lg-nd', 'Notdienst'), sw('lg-out', 'nicht beschäftigt'), sw('lg-dn', 'Tagesinfo (Zeile „Info“)'))),
+    h('div.lg-block', h('h3', 'Markierungen (Person + Tag)'), h('div.lg-codes',
+      markColors(state).map((m, i) => h('span.lg-item', h('i.lg-sw.lg-mark', { style: `--mk:${m.color}` }), `${m.label || 'Markierung ' + (i + 1)}`, h('kbd.lg-kbd', '⇧' + (i + 1)))),
+      h('span.lg-item', h('kbd.lg-kbd', '⇧0'), 'Markierung entfernen'))),
     h('div.lg-block', h('h3', 'Ereignisse'), h('div.lg-codes',
       sw('mk mk-ho', 'Feiertag'), sw('mk mk-cu', 'Brauchtum'), sw('mk mk-ev', 'Termin'), sw('mk mk-bd', 'Geburtstag'), sw('mk mk-du', 'Notdienst'))),
     h('div.lg-block', h('h3', 'Besetzung'), h('div.lg-codes',
@@ -464,8 +505,9 @@ function buildLegend(state) {
       h('span.lg-item', h('i.lg-note'), 'Notiz (Maus darauf)'), h('span.lg-item', h('i.lg-sw.lg-dt'), 'hat Notdienst'))),
     h('div.lg-block', h('h3', 'Bedienung'), h('p.lg-help',
       'Klick auf ein Feld: Kürzel wählen. Maus gedrückt halten und ziehen: mehrere Tage/Personen auf einmal. ',
-      'Tastatur: Pfeile bewegen, Buchstabe setzt Kürzel (u, k, uv …), Ziffer öffnet ± Stunden, Entf löscht, Enter öffnet die Auswahl. ',
-      'Bild ↑/↓ wechselt den Monat.')));
+      'Tastatur: Pfeile bewegen, Buchstabe setzt Kürzel (u, k, uv …), Ziffer öffnet ± Stunden, Entf löscht das Kürzel, Enter öffnet die Auswahl. ',
+      'Umschalt+1…6 setzt eine Markierung, Umschalt+0 entfernt sie. Bild ↑/↓ wechselt den Monat. ',
+      'Zeile „Info“ oder Datum anklicken: Tagesinfo schreiben. Farben und Namen der Markierungen: Einstellungen.')));
 }
 
 // ---------- Unter dem Raster: Monatsnotiz + Ereignisse ----------
@@ -484,14 +526,24 @@ function buildBelow(ctx, R, state) {
   const first = key + '-01';
   const n = D.daysInMonth(R.y, R.m0);
   const items = E.upcoming(state, first, n);
-  const icon = { holiday: '🎉', birthday: '🎂', event: '📌', duty: '🌙' };
+  for (const iso of D.range(first, D.addDays(first, n - 1))) {
+    const note = state.dayNotes?.[iso];
+    if (note) items.push({ iso, type: 'daynote', title: note });
+  }
+  const dnFirst = (x) => (x.type === 'daynote' ? 0 : 1);
+  items.sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : dnFirst(a) - dnFirst(b)));
+  const icon = { holiday: '🎉', birthday: '🎂', event: '📌', duty: '🌙', daynote: '📝' };
   return h('div.pl-below',
     h('div.card.pl-note-card', h('h3', `Monatsnotiz ${D.MONTHS[R.m0]} ${R.y}`), ta, h('small', 'Wird beim Verlassen des Feldes gespeichert und mitgedruckt.')),
     h('div.card.pl-month-list', h('h3', `Im ${D.MONTHS[R.m0]}`),
-      items.length ? h('ul', items.map((x) => h('li.pl-ml-' + x.type,
+      items.length ? h('ul', items.map((x) => h('li.pl-ml-' + x.type, x.type === 'daynote' ? {
+        tabindex: '0', role: 'button', title: 'Tagesinfo bearbeiten',
+        onclick: (e) => editDayNote(state, ctx.store, x.iso, e.currentTarget),
+        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); editDayNote(state, ctx.store, x.iso, e.currentTarget); } },
+      } : {},
         h('span.pl-ml-date', D.fmt(x.iso, { short: true })), h('span', icon[x.type] || '•', ' ',
           x.type === 'duty' ? 'Notdienst: ' + dutyNames(state, x.item) : x.type === 'event' && x.item.time ? `${x.item.time} ${x.title}` : x.title))))
-        : h('p.muted', 'Keine Feiertage, Termine, Geburtstage oder Notdienste.')));
+        : h('p.muted', 'Keine Feiertage, Termine, Geburtstage, Notdienste oder Tagesinfos.')));
 }
 
 // ---------- Suche / Fokus / Scroll ----------
@@ -624,7 +676,8 @@ function onPointerUp() {
   const cells = rectCells(d.a, d.b);
   if (!cells.length) { clearSel(); return; }
   if (mem.paintOn) {
-    if (mem.paintCode === null) { clearSel(); toast('Bitte zuerst oben ein Kürzel (oder den Radiergummi) wählen.', { type: 'warn' }); return; }
+    if (mem.paintMark !== null) { applyMark(cells, mem.paintMark); return; }
+    if (mem.paintCode === null) { clearSel(); toast('Bitte zuerst oben ein Kürzel, eine Markierung oder den Radiergummi wählen.', { type: 'warn' }); return; }
     applyCode(cells, mem.paintCode);
     return;
   }
@@ -638,6 +691,8 @@ function onClick(e) {
   if (pn) { const st = cur.rows[Number(pn.parentElement.dataset.s)]; if (st) cur.ctx.nav('personal', { id: st.id }); return; }
   const mon = t.closest('th.mon');
   if (mon) { cur.ctx.setParams({ m: mon.dataset.ym, mode: '' }); return; }
+  const dn = t.closest('td.nh');
+  if (dn) { const i = Number(dn.dataset.i); if (cur.meta[i]) editDayNote(cur.state, cur.ctx.store, cur.meta[i].iso, dn); return; }
   const info = t.closest('td.ah, td.eh, td.dh, td.bc');
   if (info) { const i = Number(info.dataset.i); if (cur.meta[i]) dayPopover(info, cur.meta[i].iso); return; }
   // Touch: Tippen auf eine Zelle
@@ -653,7 +708,7 @@ function dayPopover(anchor, iso) {
   const extra = [];
   for (const d of info.duties) extra.push(h('p.pl-pop-duty', '🌙 Notdienst: ', dutyNames(state, d)));
   for (const b of info.birthdays) if (b.wishes) extra.push(h('p.muted', `🎁 ${b.name}: ${b.wishes}`));
-  popover(anchor, h('div.pl-day-pop', dayDetails(state, iso, cur.pid), extra));
+  popover(anchor, h('div.pl-day-pop', dayDetails(state, iso, cur.pid, { onEditNote: () => editDayNote(state, cur.ctx.store, iso, anchor) }), extra));
 }
 
 // ---------- Picker / Bearbeiten ----------
@@ -672,11 +727,14 @@ function openPicker(cells, anchor) {
   if (!anchor) return;
   const { state } = cur;
   const multi = cells.length > 1;
-  const curCode = !multi ? E.entryFor(state, cells[0].st.id, cells[0].iso)?.code || null : null;
+  const curEnt = !multi ? E.entryFor(state, cells[0].st.id, cells[0].iso) : null;
+  const curCode = curEnt?.code || null;
+  const curMark = multi ? (new Set(cells.map((c) => E.entryFor(state, c.st.id, c.iso)?.mark || '')).size === 1 ? E.entryFor(state, cells[0].st.id, cells[0].iso)?.mark || null : null) : curEnt?.mark || null;
   const pop = codePicker(anchor, state, (code, opt) => {
     if (opt?.hours) { openHours(cells); return; }
+    if (opt && 'mark' in opt) { applyMark(cells, opt.mark); return; }
     applyCode(cells, code);
-  }, { allowHours: true, current: curCode });
+  }, { allowHours: true, current: curCode, allowMark: true, currentMark: curMark });
   let head;
   if (multi) {
     const persons = new Set(cells.map((c) => c.st.id)).size;
@@ -691,7 +749,6 @@ function openPicker(cells, anchor) {
       !E.isEmployed(c.st, c.iso) ? h('div.warn', 'An diesem Tag nicht beschäftigt.') : null);
   }
   pop.firstChild.prepend(head);
-  if (curCode) for (const b of pop.querySelectorAll('.code-pick')) if (b.querySelector('b')?.textContent === curCode) b.classList.add('current');
   reposition(pop, anchor);
   armSelClear();
 }
@@ -728,6 +785,28 @@ function applyCode(cells, code) {
   if (targets.length > 1 || skipped || notEmployed) {
     const extra = [skipped ? `${skipped} freie Tage übersprungen` : '', notEmployed ? `${notEmployed} außerhalb der Beschäftigung` : ''].filter(Boolean).join(', ');
     toast(`${targets.length} ${targets.length === 1 ? 'Tag' : 'Tage'} ${code ? 'eingetragen' : 'gelöscht'}${extra ? ' (' + extra + ')' : ''}.`, { type: 'success', action: { label: 'Rückgängig', run: () => ctx.store.undo() } });
+  }
+}
+
+/** Markierung (Person + Tag) setzen/entfernen – gilt für jede markierte Zelle, auch Sonn-/Feiertage. */
+function applyMark(cells, markId) {
+  const { state, ctx } = cur;
+  const def = markId ? markColors(state).find((m) => m.id === markId) : null;
+  if (markId && !def) return;
+  const targets = cells.filter((c) => (E.entryFor(state, c.st.id, c.iso)?.mark || '') !== (markId || ''));
+  if (!targets.length) {
+    clearSel();
+    if (!markId) toast('Hier ist keine Markierung gesetzt.', { timeout: 2000 });
+    return;
+  }
+  const name = def ? `„${def.label || markId}“` : '';
+  const label = markId ? `Markierung ${name}: ${whoWhen(targets)}` : `Markierung entfernt: ${whoWhen(targets)}`;
+  mem.refocus = document.activeElement === cur.wrap || cur.wrap.contains(document.activeElement) || !!document.activeElement?.closest?.('.popover');
+  ctx.store.update((draft) => {
+    for (const t of targets) setEntry(draft, t.st.id, t.iso, (e) => { if (markId) e.mark = markId; else delete e.mark; });
+  }, label);
+  if (targets.length > 1) {
+    toast(`${targets.length} Felder ${markId ? 'markiert (' + (def.label || markId) + ')' : 'entmarkiert'}.`, { type: 'success', action: { label: 'Rückgängig', run: () => ctx.store.undo() } });
   }
 }
 
@@ -806,6 +885,13 @@ function onGridKey(e) {
   const cell = posToCell(p);
   if (e.key === 'Enter' || e.key === ' ' || e.key === 'F2') { e.preventDefault(); setFocus(p); showSel([cell]); openPicker([cell], cell.td); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); applyCode([cell], ''); return; }
+  if (e.shiftKey && /^(Digit|Numpad)[0-6]$/.test(e.code || '')) {
+    e.preventDefault(); e.stopPropagation();
+    const nr = Number(e.code.slice(-1));
+    setFocus(p);
+    applyMark([cell], nr ? (markColors(cur.state)[nr - 1]?.id || '') : '');
+    return;
+  }
   if (/^[0-9+]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); setFocus(p); openHours([cell], e.key === '+' ? '+' : e.key); return; }
   if (e.key.length === 1) {
     const ids = cur.state.codes.map((c) => c.id);

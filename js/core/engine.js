@@ -381,7 +381,8 @@ export function dayInfo(state, iso) {
   const events = (state.events || []).filter((e) => eventOccursOn(e, iso)).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const duties = (state.duties || []).filter((d) => d.date === iso);
   const infos = (state.infos || []).filter((i) => (i.from || i.to) && D.within(iso, i.from, i.to));
-  const res = { iso, weekday: D.weekday(iso), holidays, school, birthdays, events, duties, infos };
+  const note = state.dayNotes?.[iso] || '';
+  const res = { iso, weekday: D.weekday(iso), holidays, school, birthdays, events, duties, infos, note };
   c.dayInfo.set(iso, res);
   return res;
 }
@@ -408,6 +409,13 @@ export function warningsFor(state, st, iso) {
   const duty = (state.duties || []).find((d) => d.date === iso && (d.apoId === st.id || d.ptaId === st.id || d.driverId === st.id));
   if (duty && ds.codeDef?.absent && !ds.request) w.push('Notdienst eingeteilt, aber abwesend.');
   return w;
+}
+
+/** Markierung (Person + Tag) → {id, color, label} oder null */
+export function markFor(state, staffId, iso) {
+  const id = state.entries?.[staffId]?.[iso]?.mark;
+  if (!id) return null;
+  return (state.settings.markColors || []).find((m) => m.id === id) || null;
 }
 
 /** Statusfarben (für Ampel) */

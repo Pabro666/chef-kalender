@@ -196,12 +196,40 @@ button.cal-arow:hover { background: var(--surface-2); }
 .cal-absdays { font-variant-numeric: tabular-nums; word-spacing: 3px; }
 .cal-icsopts { gap: 6px; }
 
+/* ---------- Tagesinfo & Markierungen ---------- */
+.sw-note { background: var(--c-daynote); box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 18%, var(--c-daynote)); }
+.sw-mark { background: conic-gradient(#ef4444 0 33%, #3b82f6 0 66%, #a855f7 0); border-radius: 50%; }
+.cal-note { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 2px 6px; border: 0; border-left: 3px solid color-mix(in srgb, #000 30%, var(--c-daynote)); border-radius: 5px;
+  background: var(--c-daynote); color: #3d3000; font: 600 12px/1.4 var(--font); text-align: left; cursor: pointer; }
+.cal-note:hover { filter: brightness(.97); outline: 1px solid color-mix(in srgb, #000 30%, var(--c-daynote)); }
+.cal-note-ic { flex: none; font-size: 11px; }
+.cal-note-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-wallday .cal-note-tx { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.cal-mark { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--surface); vertical-align: 0; margin-right: 2px; }
+.cal-abs .cal-mark { box-shadow: 0 0 0 1.5px #fff; }
+.cal-person .cal-mark { align-self: center; margin-right: 4px; }
+.cal-marks { display: flex; flex-wrap: wrap; gap: 2px 3px; min-width: 0; }
+.cal-markpill { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 0 5px 0 3px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); font: 600 11px/1.45 var(--font); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-ynote { position: absolute; top: 2px; left: 2px; width: 6px; height: 6px; border-radius: 2px; background: var(--c-daynote); box-shadow: 0 0 0 1px color-mix(in srgb, #000 35%, var(--c-daynote)); }
+i.cal-ycell .cal-ynote { top: 2px; left: 2px; }
+.cal-arow.k-note { background: color-mix(in srgb, var(--c-daynote) 35%, var(--surface)); }
+.cal-arow.k-note:hover { background: color-mix(in srgb, var(--c-daynote) 55%, var(--surface)); }
+.cal-anote { white-space: pre-wrap; }
+.cal-dnote { background: color-mix(in srgb, var(--c-daynote) 30%, var(--surface)); border: 1px solid color-mix(in srgb, #000 15%, var(--c-daynote)); border-radius: var(--radius-s); padding: 8px 10px; margin-bottom: 6px; }
+.cal-dnote h3 { margin-top: 0 !important; }
+.cal-notearea { width: 100%; resize: vertical; min-height: 52px; }
+.cal-dnote-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cal-dnote-actions small { margin-left: auto; }
+.cal-dmarks li { display: flex; align-items: center; gap: 4px; }
+
 /* ---------- Schmale Bildschirme ---------- */
 @media (max-width: 900px) {
   .cal-month { grid-template-columns: 22px repeat(7, minmax(0, 1fr)); }
   .cal-day { min-height: 84px; padding: 3px 2px; }
   .cal-chip { font-size: 10.5px; padding: 0 3px; }
   .cal-holname, .cal-schooltag, .cal-shift { display: none; }
+  .cal-note { font-size: 10.5px; padding: 1px 3px; }
+  .cal-markpill { font-size: 10px; }
   .cal-daymodal { grid-template-columns: 1fr; }
   .cal-arow { grid-template-columns: 80px 20px minmax(0, 1fr); }
   .cal-asub { grid-column: 3; white-space: normal; }
@@ -218,3 +246,4 @@ button.cal-arow:hover { background: var(--surface-2); }
 @media (prefers-color-scheme: dark) {
   [data-theme="auto"] .cal-shift .metric, [data-theme="auto"] .cal-halfhead .metric { color: var(--text); }
 }
+.cal-daymodal-left .day-note-box { display: none; } /* Tagesinfo steht rechts zum direkten Bearbeiten */

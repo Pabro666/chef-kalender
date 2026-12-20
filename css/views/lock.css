@@ -1,0 +1,63 @@
+/* Sperrbildschirm (Navy/Gold) + Schloss-Knopf und Nur-Lesen-Band in der Kopfzeile */
+.lock {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px 16px;
+  background:
+    radial-gradient(1000px 480px at 85% -10%, rgba(201, 162, 39, .30), transparent 60%),
+    linear-gradient(160deg, var(--navy) 0%, var(--navy-2) 55%, var(--navy-3) 100%);
+}
+.lock-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 18px;
+  border-top: 5px solid var(--gold);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .35);
+  padding: 30px 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.lock-logo { width: 72px; height: 72px; border-radius: 18px; box-shadow: 0 8px 20px rgba(0, 0, 0, .25); margin-bottom: 8px; }
+.lock-title { font-size: 1.35rem; margin: 0; color: var(--text); }
+.lock-sub { color: var(--text-2); margin: 2px 0 8px; font-size: 13.5px; }
+.lock-form { width: 100%; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.lock-label { font-weight: 600; font-size: 13px; color: var(--text-2); margin-top: 4px; }
+.lock-pw { position: relative; display: flex; }
+.lock-input { width: 100%; height: 42px; font-size: 16px; padding-right: 44px; }
+.lock-code { padding-right: 10px; font-family: var(--mono); letter-spacing: 1px; text-transform: uppercase; }
+.lock-eye {
+  position: absolute; right: 4px; top: 4px; width: 34px; height: 34px;
+  border: 0; background: transparent; border-radius: 6px; cursor: pointer; font-size: 17px; line-height: 1;
+}
+.lock-eye:hover { background: var(--surface-2); }
+.lock-btn { height: 42px; font-size: 15px; font-weight: 600; margin-top: 6px; }
+.lock-error {
+  margin: 2px 0 0; padding: 8px 10px; border-radius: 8px;
+  background: var(--st-under-bg); color: var(--st-under); border: 1px solid var(--st-under); font-size: 13px;
+  animation: lock-shake .3s;
+}
+.lock-links { margin-top: 12px; text-align: center; }
+.lock-link { background: none; border: 0; padding: 4px; color: var(--navy-3); text-decoration: underline; cursor: pointer; font: 13px var(--font); }
+[data-theme="dark"] .lock-link { color: #9bb5ff; }
+@media (prefers-color-scheme: dark) { [data-theme="auto"] .lock-link { color: #9bb5ff; } }
+.lock-form .lock-link { align-self: center; margin-top: 6px; }
+.lock-hint { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+@keyframes lock-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { .lock-error { animation: none; } }
+
+/* Kopfzeile */
+.topbar .lock-now { font-size: 17px; }
+.readonly-band {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--gold); color: #1b1300; font-weight: 700; font-size: 12.5px;
+  padding: 4px 10px; border-radius: 999px; white-space: nowrap; letter-spacing: .2px;
+}
+@media (max-width: 700px) { .readonly-band .readonly-text { display: none; } }
+body.readonly .topbar { box-shadow: inset 0 -3px 0 var(--gold), 0 2px 6px rgba(0, 0, 0, .15); }
+@media print { .readonly-band, .lock-now { display: none !important; } }

@@ -1,38 +1,211 @@
-// Einstellungen: Allgemein, Apotheken, Kürzel & Farben, Feiertage, Daten & Sicherung, Über.
+// Einstellungen: Startseite mit Kachel-Menü + Suche, danach die Bereiche
+// Allgemein, Darstellung & Programmfarben, Kalenderfarben, Kürzel & Farben, Markierungsfarben,
+// Passwort & Sicherheit, Apotheken, Feiertage & Brauchtum, Daten & Sicherung, Über.
 import { h, modal, confirmDialog, toast, field, input, select, checkbox, download, pickFile, num } from '../ui/dom.js';
 import { codeChip } from '../ui/common.js';
 import * as D from '../core/dates.js';
 import * as E from '../core/engine.js';
-import { uid, DEFAULT_TARGETS, DEFAULT_CODES } from '../core/model.js';
+import { uid, DEFAULT_TARGETS, DEFAULT_CODES, DEFAULT_MARK_COLORS, THEME_PRESETS, CALENDAR_COLOR_VARS, STATUS_COLOR_VARS } from '../core/model.js';
 import { STATES, LEGAL_HOLIDAYS, DEFAULT_CUSTOM_DAYS, ruleDate } from '../core/holidays.js';
 
-const TABS = [
-  { id: 'allgemein', label: '⚙️ Allgemein' },
-  { id: 'apotheken', label: '🏥 Apotheken' },
-  { id: 'kuerzel', label: '🎨 Kürzel & Farben' },
-  { id: 'feiertage', label: '🎉 Feiertage' },
-  { id: 'daten', label: '💾 Daten & Sicherung' },
-  { id: 'ueber', label: 'ℹ️ Über' },
+export const APP_VERSION = '1.0.0';
+
+/**
+ * Bereiche der Einstellungen. keywords: Suchbegriffe für das Suchfeld der Startseite.
+ * status(ctx): kurzer aktueller Stand für die Kachel (String oder Node).
+ */
+const SECTIONS = [
+  { id: 'allgemein', icon: '⚙️', title: 'Allgemein', desc: 'Name, Bundesland, Standard-Jahr, Urlaubs-Rundung und Besetzungsregeln.',
+    keywords: 'name chef bundesland jahr rundung urlaub anspruch besetzung regeln ampel feiertag geschlossen schulferien anfrage notdienst überstunden halb',
+    status: (c) => `${STATES[c.state.settings.state] || c.state.settings.state || '–'} · Jahr ${c.state.settings.year || c.year}` },
+  { id: 'darstellung', icon: '🖌️', title: 'Darstellung & Programmfarben', desc: 'Hell oder dunkel, Farbvorlagen, Haupt- und Akzentfarbe, Schriftgröße, Dichte.',
+    keywords: 'design farbe farben programm hell dunkel dark modus automatisch vorlage theme hauptfarbe akzent gold navy schrift schriftgröße größe zoom dichte kompakt aussehen',
+    status: (c) => { const a = appearance(c.state); const p = THEME_PRESETS[a.preset] || THEME_PRESETS.navy; return `${(a.primary || a.accent) ? 'Eigene Farben' : p.label} · ${THEME_LABEL[c.state.settings.theme || 'auto']} · ${Math.round((Number(a.fontScale) || 1) * 100)}\u00a0%`; } },
+  { id: 'kalenderfarben', icon: '🗓️', title: 'Kalenderfarben', desc: 'Farben für Feiertage, Termine, Geburtstage, Ferien, Notdienst, heute … und die Ampel.',
+    keywords: 'farbe farben kalender feiertag brauchtum termin geburtstag schulferien ferien notdienst sonntag heute woche überstunden minusstunden tagesinfo ampel rot gelb grün orange besetzung',
+    status: (c) => { const n = customColorCount(c.state); return n ? `${n} ${n === 1 ? 'Farbe' : 'Farben'} angepasst` : 'Standardfarben (wie Excel)'; } },
+  { id: 'kuerzel', icon: '🎨', title: 'Kürzel & Farben', desc: 'Kürzel für den Planer (u, k, uv …): Bezeichnung, Farben, Wirkung, eigene Kürzel.',
+    keywords: 'kürzel code codes legende urlaub krank schule fortbildung frei farbe farben planer eigene wirkung',
+    status: (c) => { const own = c.state.codes.filter((x) => !x.system).length; return `${c.state.codes.length} Kürzel · ${own} eigene`; } },
+  { id: 'markierungen', icon: '🖍️', title: 'Markierungsfarben', desc: 'Die 6 Farben, mit denen du Person + Tag im Planer hervorhebst – mit eigenen Bezeichnungen.',
+    keywords: 'markierung markieren markierungen farbe farben hervorheben besonders wichtig achtung hinweis erledigt info planer person tag sechs 6',
+    status: (c) => h('span.set-tile-swatches', markColors(c.state).map((m) => h('i', { style: { background: m.color }, title: m.label }))) },
+  { id: 'sicherheit', icon: '🔐', title: 'Passwort & Sicherheit', desc: 'Passwortschutz mit Verschlüsselung, Nur-Lesen-Zugang, automatische Sperre.',
+    keywords: 'passwort kennwort sicherheit schutz sperre sperren verschlüsselung verschlüsseln aes wiederherstellung code lesen nur-lesen mitarbeiter zugang automatisch datenschutz',
+    status: (c) => { const sec = c.store.security; if (!secAvailable(sec)) return 'Wird geladen …'; return safe(() => sec.isEnabled()) ? '🔒 Passwortschutz an' : '⚠ Passwortschutz aus'; },
+    tone: (c) => { const sec = c.store.security; return secAvailable(sec) && !safe(() => sec.isEnabled()) ? 'warn' : ''; } },
+  { id: 'apotheken', icon: '🏥', title: 'Apotheken', desc: 'Haupt- und Filialapotheken, Kürzel und Farben.',
+    keywords: 'apotheke apotheken filiale haupt name kürzel farbe mehrere standort',
+    status: (c) => { const n = c.state.pharmacies.length; return `${n} ${n === 1 ? 'Apotheke' : 'Apotheken'}`; } },
+  { id: 'feiertage', icon: '🎉', title: 'Feiertage & Brauchtum', desc: 'Gesetzliche Feiertage ein/aus, Karneval, Heiligabend, Betriebsferien …',
+    keywords: 'feiertag feiertage brauchtum karneval rosenmontag heiligabend silvester ostern betriebsausflug geschlossen bundesland besondere tage',
+    status: (c) => { const off = (c.state.settings.disabledHolidays || []).length; const cd = (c.state.settings.customDays || DEFAULT_CUSTOM_DAYS).filter((x) => x.active !== false).length; return `${cd} Brauchtumstage${off ? ` · ${off} Feiertag${off === 1 ? '' : 'e'} aus` : ''}`; } },
+  { id: 'daten', icon: '💾', title: 'Daten & Sicherung', desc: 'Sicherung herunterladen und einspielen, Excel-Import, Sicherungsdatei, Tagessicherungen.',
+    keywords: 'daten sicherung backup export import excel datei speicher onedrive usb wiederherstellen demo löschen zurücksetzen',
+    status: (c) => { const last = c.state.settings.lastBackupAt; if (!last) return '⚠ Noch keine Sicherung'; const d = D.diffDays(last.slice(0, 10), D.today()); return d === 0 ? 'Letzte Sicherung heute' : `Letzte Sicherung vor ${d} ${d === 1 ? 'Tag' : 'Tagen'}`; },
+    tone: (c) => { const last = c.state.settings.lastBackupAt; return !last || D.diffDays(last.slice(0, 10), D.today()) > 14 ? 'warn' : ''; } },
+  { id: 'ueber', icon: 'ℹ️', title: 'Über', desc: 'Version, Datenschutz, Trennung von deinen anderen Apps, Tastenkürzel.',
+    keywords: 'über version info datenschutz app installieren edge kalender qm getrennt tastenkürzel hilfe',
+    status: () => `Version ${APP_VERSION}` },
 ];
 
-export const APP_VERSION = '1.0.0';
+const RENDERERS = {
+  allgemein: (r, c) => renderGeneral(r, c),
+  darstellung: (r, c) => renderAppearance(r, c),
+  kalenderfarben: (r, c) => renderCalendarColors(r, c),
+  kuerzel: (r, c) => renderCodes(r, c),
+  markierungen: (r, c) => renderMarkColors(r, c),
+  sicherheit: (r, c) => renderSecurity(r, c),
+  apotheken: (r, c) => renderPharmacies(r, c),
+  feiertage: (r, c) => renderHolidays(r, c),
+  daten: (r, c) => renderData(r, c),
+  ueber: (r, c) => renderAbout(r, c),
+};
+
+const THEME_LABEL = { light: 'Hell', dark: 'Dunkel', auto: 'Automatisch' };
+
+let searchText = ''; // bleibt erhalten, solange die Seite offen ist
 
 export default {
   id: 'einstellungen',
   title: 'Einstellungen',
   icon: '⚙️',
   render(root, ctx) {
-    const tab = TABS.some((t) => t.id === ctx.params.tab) ? ctx.params.tab : 'allgemein';
-    root.append(
-      h('div.page-title', h('h1', 'Einstellungen')),
-      h('div.tabs', { role: 'tablist' }, TABS.map((t) => h('button.tab' + (t.id === tab ? '.active' : ''), {
-        type: 'button', role: 'tab', 'aria-selected': String(t.id === tab), onclick: () => ctx.setParams({ tab: t.id }),
-      }, t.label))));
-    const body = h('div.set-body');
-    root.append(body);
-    ({ allgemein: renderGeneral, apotheken: renderPharmacies, kuerzel: renderCodes, feiertage: renderHolidays, daten: renderData, ueber: renderAbout })[tab](body, ctx);
+    liveClear(); // evtl. übrig gebliebene Live-Vorschau-Farben entfernen
+    const sec = SECTIONS.find((s) => s.id === ctx.params.tab);
+    if (!sec) { renderHome(root, ctx); return; }
+    renderSection(root, ctx, sec);
   },
 };
+
+// ---------- Startseite: Kachel-Menü + Suche ----------
+function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss'); }
+
+function sectionMatches(sec, q) {
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = norm(`${sec.title} ${sec.desc} ${sec.keywords}`);
+  return words.every((w) => hay.includes(w));
+}
+
+function renderHome(root, ctx) {
+  const readOnly = isReadOnly(ctx);
+  const tiles = SECTIONS.map((sec) => {
+    let status = '';
+    try { status = sec.status(ctx); } catch { status = ''; }
+    const tone = sec.tone ? safe(() => sec.tone(ctx)) : '';
+    return h('a.set-tile' + (tone ? '.set-tile-' + tone : ''), { href: '#/einstellungen?tab=' + sec.id, dataset: { id: sec.id } },
+      h('span.set-tile-icon', { 'aria-hidden': 'true' }, sec.icon),
+      h('span.set-tile-text',
+        h('strong.set-tile-title', sec.title),
+        h('span.set-tile-desc', sec.desc),
+        h('span.set-tile-status', status)),
+      h('span.set-tile-arrow', { 'aria-hidden': 'true' }, '›'));
+  });
+  const grid = h('div.set-tiles', tiles);
+  const empty = h('div.empty-hint.set-noresult.hidden', h('p', 'Keine passende Einstellung gefunden.'), h('p.muted', 'Versuch es z.B. mit „Passwort“, „Farbe“, „Urlaub“, „Feiertag“ oder „Sicherung“.'));
+  const count = h('span.set-search-count', { 'aria-live': 'polite' });
+  const search = h('input.input.set-search', { type: 'search', placeholder: 'Einstellung suchen …  (z.B. Passwort, Farbe, Urlaub)', 'aria-label': 'Einstellung suchen', value: searchText, autocomplete: 'off' });
+  const apply = () => {
+    searchText = search.value;
+    let n = 0;
+    tiles.forEach((t, i) => { const ok = sectionMatches(SECTIONS[i], search.value); t.classList.toggle('hidden', !ok); if (ok) n++; });
+    empty.classList.toggle('hidden', n > 0);
+    count.textContent = search.value.trim() ? `${n} ${n === 1 ? 'Bereich' : 'Bereiche'}` : '';
+  };
+  search.addEventListener('input', apply);
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { const first = tiles.find((t) => !t.classList.contains('hidden')); if (first) { e.preventDefault(); location.hash = first.getAttribute('href'); } }
+    if (e.key === 'Escape' && search.value) { e.stopPropagation(); search.value = ''; apply(); }
+  });
+  apply();
+  root.append(
+    h('div.set-home',
+      h('div.page-title.set-home-title', h('h1', 'Einstellungen'), h('span.muted', 'Hier passt du den Chef-Kalender an dich an.')),
+      readOnly ? readOnlyBanner() : null,
+      h('div.set-search-wrap', h('span.set-search-icon', { 'aria-hidden': 'true' }, '🔍'), search, count),
+      grid,
+      empty));
+  if (searchText) setTimeout(() => search.focus(), 0);
+}
+
+// ---------- Bereichsseite mit Unternavigation ----------
+function renderSection(root, ctx, sec) {
+  const readOnly = isReadOnly(ctx);
+  const subnav = h('nav.set-subnav', { 'aria-label': 'Bereiche der Einstellungen' },
+    h('a.set-subnav-home', { href: '#/einstellungen' }, '← Alle Einstellungen'),
+    h('ul', SECTIONS.map((s) => h('li', h('a' + (s.id === sec.id ? '.active' : ''), { href: '#/einstellungen?tab=' + s.id, 'aria-current': s.id === sec.id ? 'page' : null },
+      h('span.set-subnav-icon', { 'aria-hidden': 'true' }, s.icon), h('span', s.title))))));
+  const content = h('div.set-body');
+  const head = h('div.set-section-head',
+    h('a.set-back', { href: '#/einstellungen' }, '← Alle Einstellungen'),
+    h('div.page-title', h('h1', h('span.set-h1-icon', { 'aria-hidden': 'true' }, sec.icon), ' ', sec.title)),
+    h('p.set-explain.set-section-desc', sec.desc));
+  // Auf dem Handy: Bereichswahl als Auswahlliste
+  const mobileSel = select(SECTIONS.map((s) => ({ value: s.id, label: `${s.icon} ${s.title}` })), sec.id, {
+    class: 'set-mobile-nav', 'aria-label': 'Bereich wählen', onchange: (e) => { location.hash = '#/einstellungen?tab=' + e.target.value; },
+  });
+  const main = h('div.set-main', head, mobileSel, content);
+  root.append(h('div.set-layout', subnav, main));
+  if (readOnly && sec.id !== 'sicherheit' && sec.id !== 'ueber') {
+    content.append(readOnlyBanner());
+    const fs = h('fieldset.set-fieldset', { disabled: true });
+    content.append(fs);
+    RENDERERS[sec.id](fs, ctx);
+  } else {
+    RENDERERS[sec.id](content, ctx);
+  }
+}
+
+function readOnlyBanner() {
+  return h('div.set-readonly', { role: 'note' }, h('strong', '👁 Nur-Lesen-Modus'), ' – du bist mit dem Nur-Lesen-Passwort angemeldet. Einstellungen können nur mit dem Haupt-Passwort geändert werden.');
+}
+
+function safe(fn, fallback = null) { try { return fn(); } catch { return fallback; } }
+function secAvailable(sec) { return !!(sec && typeof sec.isEnabled === 'function'); }
+function isReadOnly(ctx) { const sec = ctx.store.security; return !!(secAvailable(sec) && typeof sec.isReadOnly === 'function' && safe(() => sec.isReadOnly())); }
+
+function appearance(state) { return { preset: 'navy', primary: '', accent: '', fontScale: 1, density: 'normal', calendarColors: {}, statusColors: {}, ...(state.settings.appearance || {}) }; }
+function markColors(state) { const m = state.settings.markColors; return Array.isArray(m) && m.length === 6 ? m : DEFAULT_MARK_COLORS; }
+function customColorCount(state) { const a = appearance(state); return Object.keys(a.calendarColors || {}).length + Object.keys(a.statusColors || {}).length; }
+
+// ---------- Live-Vorschau (CSS-Variablen direkt am <html>, bis gespeichert wird) ----------
+const liveProps = new Set();
+function liveSet(prop, value) { document.documentElement.style.setProperty(prop, value); liveProps.add(prop); }
+function liveClear() { for (const p of liveProps) document.documentElement.style.removeProperty(p); liveProps.clear(); }
+
+/** Speichert eine Darstellungs-Änderung und entfernt danach die Live-Vorschau (applyTheme übernimmt). */
+function saveAppearance(ctx, fn, label) {
+  try { ctx.store.update((s) => { s.settings.appearance = { ...appearance(s), ...(s.settings.appearance || {}) }; fn(s.settings.appearance, s); }, label); } finally { liveClear(); }
+}
+
+function hexToRgb(x) { const f = x.replace('#', ''); const g = f.length === 3 ? f.split('').map((c) => c + c).join('') : f.slice(0, 6); return [0, 2, 4].map((i) => parseInt(g.slice(i, i + 2), 16)); }
+function rgbToHex(r) { return '#' + r.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join(''); }
+function mixHex(a, b, t) { const x = hexToRgb(a), y = hexToRgb(b); return rgbToHex(x.map((v, i) => v + (y[i] - v) * t)); }
+/** Beliebige CSS-Farbangabe (#abc, #aabbcc, rgb(…)) → #rrggbb oder null */
+function toHex(v) {
+  const s = String(v || '').trim();
+  if (/^#[0-9a-f]{3}$/i.test(s)) return '#' + s.slice(1).split('').map((c) => c + c).join('').toLowerCase();
+  if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(s)) return s.slice(0, 7).toLowerCase();
+  const m = s.match(/^rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/i);
+  return m ? rgbToHex([+m[1], +m[2], +m[3]]) : null;
+}
+/** Programmfarben so ableiten wie app.js applyTheme() */
+function livePrimary(c) { liveSet('--navy', c); liveSet('--navy-2', mixHex(c, '#ffffff', 0.12)); liveSet('--navy-3', mixHex(c, '#ffffff', 0.25)); document.querySelector('meta[name="theme-color"]')?.setAttribute('content', c); }
+function liveAccent(c) { liveSet('--gold', c); liveSet('--gold-soft', mixHex(c, '#ffffff', 0.72)); }
+
+/** Standardwert einer CSS-Variable (ohne Anpassungen aus den Einstellungen, passend zu hell/dunkel) */
+function defaultVar(prop) {
+  const tag = document.getElementById('theme-vars');
+  const inline = document.documentElement.style.getPropertyValue(prop);
+  if (inline) document.documentElement.style.removeProperty(prop);
+  if (tag) tag.disabled = true;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(prop);
+  if (tag) tag.disabled = false;
+  if (inline) document.documentElement.style.setProperty(prop, inline);
+  return toHex(v) || '#cccccc';
+}
+function currentVar(prop) { return toHex(getComputedStyle(document.documentElement).getPropertyValue(prop)) || defaultVar(prop); }
 
 // ---------- Hilfen ----------
 function setSetting(ctx, key, value, label) {
@@ -110,7 +283,8 @@ function renderGeneral(root, ctx) {
           h('button.btn.btn-small', { type: 'button', onclick: () => ctx.setYear(Number(year.value)) }, 'Jetzt anzeigen'))),
       card('Design',
         explain('Wie soll der Chef-Kalender aussehen? „Automatisch“ folgt der Einstellung von Windows.'),
-        themeBtns)),
+        themeBtns,
+        h('p.set-explain.set-more', 'Farbvorlagen, eigene Programmfarben, Schriftgröße: ', h('a', { href: '#/einstellungen?tab=darstellung' }, 'Darstellung & Programmfarben →'), ' · ', h('a', { href: '#/einstellungen?tab=kalenderfarben' }, 'Kalenderfarben →')))),
     card('Urlaubsanspruch runden',
       explain('Der Anspruch wird aus Basis-Urlaub × Arbeitstage pro Woche ÷ 6 berechnet (wie in der Excel). Dabei entstehen oft krumme Werte – hier legst du fest, wie gerundet wird. Rechts siehst du das Ergebnis für 34 Tage bei 5-Tage-Woche (= 28,33).'),
       h('div.set-radios', { role: 'radiogroup', 'aria-label': 'Urlaubs-Rundung' }, rows)),
@@ -608,11 +782,58 @@ export function storageUsage(prefix) {
   return { total, keys };
 }
 
-function exportNow(ctx) {
-  download(`chef-kalender-${D.today()}.json`, ctx.store.exportJSON());
+async function exportNow(ctx) {
+  const sec = ctx.store.security;
+  let encrypted = false;
+  if (secAvailable(sec) && safe(() => sec.isEnabled())) {
+    // Bei aktivem Passwortschutz: verschlüsselt (empfohlen) oder unverschlüsselt?
+    const choice = await modal({
+      title: 'Sicherung herunterladen',
+      body: h('div.stack',
+        h('p', 'Dein Chef-Kalender ist mit einem Passwort geschützt. Wie soll die Sicherungsdatei gespeichert werden?'),
+        h('ul.set-list',
+          h('li', h('strong', 'Verschlüsselt (empfohlen): '), 'Die Datei ist ohne dein Passwort (oder den Wiederherstellungscode) nicht lesbar – ideal für OneDrive oder einen USB-Stick.'),
+          h('li', h('strong', 'Unverschlüsselt: '), 'Jeder, der die Datei bekommt, kann alles lesen – auch Krankheitstage. Nur verwenden, wenn es wirklich nötig ist.'))),
+      actions: [
+        { label: 'Abbrechen', kind: 'ghost', value: null },
+        { label: '⚠ Unverschlüsselt', value: 'plain' },
+        { label: '🔒 Verschlüsselt (empfohlen)', kind: 'primary', value: 'enc' },
+      ],
+    });
+    if (!choice) return;
+    encrypted = choice === 'enc';
+  }
+  let text;
+  try {
+    // Neue Signatur: exportJSON({encrypted}) – evtl. asynchron. Alte Signatur ignoriert das Argument.
+    const fn = typeof ctx.store.exportJSONAsync === 'function' ? ctx.store.exportJSONAsync : ctx.store.exportJSON;
+    text = await fn({ encrypted });
+  } catch (e) {
+    console.error(e);
+    toast('Sicherung fehlgeschlagen: ' + (e?.message || e), { type: 'error', timeout: 6000 });
+    return;
+  }
+  const isEnc = encrypted && (typeof ctx.store.isEncryptedBackup === 'function' ? !!safe(() => ctx.store.isEncryptedBackup(text)) : !/"state"\s*:/.test(String(text).slice(0, 400)));
+  download(`chef-kalender-${D.today()}${isEnc ? '-verschluesselt' : ''}.json`, text);
   ctx.store.markBackupDone();
-  toast('Sicherung heruntergeladen. Bewahre die Datei gut auf (z.B. im OneDrive-Ordner oder auf einem USB-Stick).', { type: 'success', timeout: 5000 });
+  toast(isEnc ? 'Verschlüsselte Sicherung heruntergeladen. Zum Einspielen brauchst du dein Passwort oder den Wiederherstellungscode.' : 'Sicherung heruntergeladen. Bewahre die Datei gut auf (z.B. im OneDrive-Ordner oder auf einem USB-Stick).', { type: 'success', timeout: 6000 });
   ctx.refresh();
+}
+
+/** Fragt nach dem Passwort für eine verschlüsselte Sicherungsdatei */
+function askFilePassword(fileName, errorText) {
+  const pw = h('input.input', { type: 'password', autocomplete: 'off', 'aria-label': 'Passwort der Sicherung', autofocus: true });
+  return modal({
+    title: 'Verschlüsselte Sicherung',
+    body: h('div.stack',
+      h('p', `„${fileName}“ ist verschlüsselt. Gib das Passwort ein, mit dem sie erstellt wurde – oder den Wiederherstellungscode.`),
+      field('Passwort oder Wiederherstellungscode', pw),
+      errorText ? h('p.danger-text', { role: 'alert' }, errorText) : null),
+    actions: [
+      { label: 'Abbrechen', kind: 'ghost', value: null },
+      { label: 'Entschlüsseln', kind: 'primary', onClick: () => pw.value || false },
+    ],
+  });
 }
 
 function summarize(state) {
@@ -624,10 +845,33 @@ async function importJSON(ctx) {
   const f = await pickFile('.json,application/json', 'text');
   if (!f) return;
   let next;
-  try { next = ctx.store.parseImport(f.data); } catch (e) {
-    modal({ title: 'Import nicht möglich', body: h('p', String(e.message || e)), actions: [{ label: 'OK', kind: 'primary' }] });
-    return;
+  let password = null;
+  let lastErr = '';
+  if (typeof ctx.store.parseImportAsync === 'function') {
+    // Neuer Speicher: kann verschlüsselte Sicherungen selbst öffnen – Passwort fragen wir hier ab
+    try {
+      next = await ctx.store.parseImportAsync(f.data, (attempt, wrong) => askFilePassword(f.file.name, wrong ? 'Das Passwort ist falsch. Bitte noch einmal versuchen.' : ''));
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+      modal({ title: 'Import nicht möglich', body: h('p', String(e?.message || e)), actions: [{ label: 'OK', kind: 'primary' }] });
+      return;
+    }
   }
+  for (let attempt = 0; attempt < 4 && !next; attempt++) {
+    try {
+      next = await (password ? ctx.store.parseImport(f.data, { password }) : ctx.store.parseImport(f.data));
+      break;
+    } catch (e) {
+      // Verschlüsselte Datei → Passwort abfragen (falls der Speicher das unterstützt)
+      const msg = String(e?.message || e);
+      const needsPw = e?.needsPassword || e?.code === 'NEEDS_PASSWORD' || e?.code === 'WRONG_PASSWORD' || /passwort|verschl/i.test(msg);
+      if (!needsPw) { modal({ title: 'Import nicht möglich', body: h('p', msg), actions: [{ label: 'OK', kind: 'primary' }] }); return; }
+      password = await askFilePassword(f.file.name, attempt ? (msg || 'Das Passwort ist falsch.') : lastErr);
+      if (!password) return;
+      lastErr = msg;
+    }
+  }
+  if (!next) { toast('Die Sicherung konnte nicht entschlüsselt werden.', { type: 'error' }); return; }
   const ok = await confirmDialog(`„${f.file.name}“ enthält: ${summarize(next)}. Deine aktuellen Daten (${summarize(ctx.state)}) werden dadurch ersetzt. Rückgängig ist möglich. Fortfahren?`, { title: 'Sicherung einspielen', ok: 'Daten ersetzen', danger: true });
   if (!ok) return;
   ctx.store.replace(next, 'Sicherung eingespielt');
@@ -726,6 +970,7 @@ function renderData(root, ctx) {
 
   const exportCard = card('Sicherung',
     explain('Lade regelmäßig eine Sicherungsdatei herunter (z.B. einmal pro Woche) und lege sie in deinen OneDrive-Ordner oder auf einen USB-Stick. Damit kannst du die Daten auch auf einen anderen Computer übertragen.'),
+    secAvailable(store.security) && safe(() => store.security.isEnabled()) ? h('p.set-explain', '🔒 Der Passwortschutz ist an: beim Herunterladen wählst du, ob die Datei verschlüsselt (empfohlen) oder unverschlüsselt gespeichert wird.') : null,
     h('div.row.set-actions',
       h('button.btn.btn-primary', { type: 'button', onclick: () => exportNow(ctx) }, '💾 Sicherung herunterladen'),
       h('button.btn', { type: 'button', onclick: () => importJSON(ctx) }, '📂 Sicherung einspielen …')));
@@ -762,12 +1007,12 @@ function renderData(root, ctx) {
     backups.length ? h('div.table-wrap', h('table.table.set-backups',
       h('thead', h('tr', h('th', 'Tag'), h('th', 'Uhrzeit'), h('th.num', 'Größe'), h('th', h('span.hidden', 'Aktion')))),
       h('tbody', backups.map((b) => h('tr',
-        h('td', D.fmt(b.day, { weekday: true }) + (b.day === D.today() ? ' (heute)' : '')),
+        h('td', D.fmt(b.day, { weekday: true }) + (b.day === D.today() ? ' (heute)' : ''), b.encrypted ? h('span.set-enc-tag', { title: 'Verschlüsselt gespeichert' }, ' 🔒') : null),
         h('td', b.at ? new Date(b.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '–'),
         h('td.num', fmtBytes(b.size * 2)),
         h('td', h('button.btn.btn-small', { type: 'button', onclick: async () => {
           if (!(await confirmDialog(`Stand vom ${D.fmt(b.day)} wiederherstellen? Die aktuellen Daten werden ersetzt (Rückgängig ist möglich).`, { title: 'Sicherung wiederherstellen', ok: 'Wiederherstellen' }))) return;
-          try { store.restoreBackup(b.day); toast('Stand wiederhergestellt.', { type: 'success', action: { label: 'Rückgängig', run: () => store.undo() } }); } catch (e) { toast(String(e.message || e), { type: 'error' }); }
+          try { await store.restoreBackup(b.day); toast('Stand wiederhergestellt.', { type: 'success', action: { label: 'Rückgängig', run: () => store.undo() } }); } catch (e) { toast(String(e.message || e), { type: 'error' }); }
         } }, 'Wiederherstellen'))))))) : h('p.muted', 'Noch keine automatischen Sicherungen.'));
 
   const dangerCard = card('Demo & Zurücksetzen',
@@ -815,4 +1060,535 @@ function renderAbout(root, ctx) {
       h('p.set-explain', '„Alle Daten löschen“ und Updates betreffen deshalb nur den Chef-Kalender – niemals Kalender oder QM.')),
     card('⌨️ Tastenkürzel',
       h('p', 'Drücke ', h('kbd', '?'), ' für die Hilfe. ', h('kbd', 'Strg'), '+', h('kbd', 'Z'), ' macht die letzte Änderung rückgängig, ', h('kbd', 'g'), ' dann ', h('kbd', 'e'), ' öffnet die Einstellungen, ', h('kbd', 'g'), ' dann ', h('kbd', 'w'), ' die Werkzeuge.')));
+}
+
+// =====================================================================================
+// DARSTELLUNG & PROGRAMMFARBEN
+// =====================================================================================
+function renderAppearance(root, ctx) {
+  const s = ctx.state.settings;
+  const a = appearance(ctx.state);
+  const preset = THEME_PRESETS[a.preset] ? a.preset : 'navy';
+  const p = THEME_PRESETS[preset];
+  const theme = s.theme || 'auto';
+
+  // Hell / Dunkel / Automatisch
+  const themeCard = card('Hell oder dunkel',
+    explain('„Automatisch“ richtet sich nach Windows bzw. dem Handy (tagsüber hell, abends dunkel – je nach Einstellung des Geräts).'),
+    h('div.set-theme-opts', { role: 'radiogroup', 'aria-label': 'Hell oder dunkel' },
+      [['light', '☀️', 'Hell'], ['dark', '🌙', 'Dunkel'], ['auto', '🖥', 'Automatisch']].map(([v, ic, l]) => h('button.set-theme-opt.set-theme-' + v + (theme === v ? '.active' : ''), {
+        type: 'button', role: 'radio', 'aria-checked': String(theme === v), onclick: () => setSetting(ctx, 'theme', v, 'Design: ' + l),
+      }, h('span.set-theme-mini', h('i'), h('b'), h('b')), h('span', ic + ' ' + l)))));
+
+  // Farbvorlagen
+  const presetCard = card('Farbvorlage',
+    explain('Wähle eine Vorlage für die Programmfarben (Kopfzeile, Knöpfe, Menü). Eigene Farben weiter unten überschreiben die Vorlage.'),
+    h('div.set-presets-grid', { role: 'radiogroup', 'aria-label': 'Farbvorlage' }, Object.entries(THEME_PRESETS).map(([id, x]) => {
+      const active = id === preset && !a.primary && !a.accent;
+      return h('button.set-preset' + (active ? '.active' : '') + (id === preset ? '.is-base' : ''), {
+        type: 'button', role: 'radio', 'aria-checked': String(active), title: x.label,
+        onclick: () => saveAppearance(ctx, (ap) => { ap.preset = id; ap.primary = ''; ap.accent = ''; }, 'Farbvorlage: ' + x.label),
+        onmouseenter: () => { livePrimary(x.primary); liveAccent(x.accent); },
+        onmouseleave: () => liveClear(),
+        onfocus: () => { livePrimary(x.primary); liveAccent(x.accent); },
+        onblur: () => liveClear(),
+      },
+      h('span.set-preset-bar', { style: { background: x.primary } }, h('i', { style: { background: x.accent } }), h('em'), h('em')),
+      h('span.set-preset-body',
+        h('span.set-preset-swatches', h('i', { style: { background: x.primary } }), h('i', { style: { background: x.accent } })),
+        h('span.set-preset-label', x.label), active ? h('span.set-preset-check', '✓ aktiv') : null));
+    })));
+
+  // Eigene Farben
+  const colorRow = (key, label, base, help, liveFn) => {
+    const own = a[key];
+    const inp = h('input.input.set-color', { type: 'color', value: toHex(own || base) || base, 'aria-label': label });
+    const val = h('code.set-color-val', (own || base).toUpperCase());
+    inp.addEventListener('input', () => { liveFn(inp.value); val.textContent = inp.value.toUpperCase(); });
+    inp.addEventListener('change', () => saveAppearance(ctx, (ap) => { ap[key] = inp.value; }, label + ' geändert'));
+    return h('div.set-color-row',
+      h('div.set-color-label', h('strong', label), h('small', help)),
+      h('div.set-color-ctrl', inp, val,
+        own ? h('span.pill', 'eigene Farbe') : h('span.pill.set-pill-muted', 'aus Vorlage'),
+        own ? h('button.btn.btn-small.btn-ghost', { type: 'button', title: 'Wieder die Farbe der Vorlage verwenden', onclick: () => saveAppearance(ctx, (ap) => { ap[key] = ''; }, label + ': Vorlage') }, '↺ Vorlage') : null));
+  };
+  const ownCard = card('Eigene Programmfarben',
+    explain('Zum Ausprobieren einfach im Farbwähler ziehen – die Vorschau und die ganze App ändern sich sofort. Gespeichert wird beim Schließen des Farbwählers.'),
+    colorRow('primary', 'Hauptfarbe', p.primary, 'Kopfzeile, Menü, Hauptknöpfe', livePrimary),
+    colorRow('accent', 'Akzentfarbe', p.accent, 'Kleine Hervorhebungen, aktive Reiter, Hinweise', liveAccent),
+    contrastHint(a.primary || p.primary));
+
+  // Schriftgröße & Dichte
+  const fs = Math.min(1.3, Math.max(0.85, Number(a.fontScale) || 1));
+  const pct = h('output.set-range-val', Math.round(fs * 100) + ' %');
+  const range = h('input.set-range', { type: 'range', min: 0.85, max: 1.3, step: 0.05, value: fs, 'aria-label': 'Schriftgröße', 'aria-valuetext': Math.round(fs * 100) + ' %' });
+  range.addEventListener('input', () => { const v = Number(range.value); pct.textContent = Math.round(v * 100) + ' %'; range.setAttribute('aria-valuetext', pct.textContent); liveSet('--ui-scale', String(v)); });
+  range.addEventListener('change', () => saveAppearance(ctx, (ap) => { ap.fontScale = Number(range.value); }, 'Schriftgröße ' + Math.round(Number(range.value) * 100) + ' %'));
+  const stepFs = (d) => { const v = Math.round(Math.min(1.3, Math.max(0.85, fs + d)) * 100) / 100; if (v !== fs) saveAppearance(ctx, (ap) => { ap.fontScale = v; }, 'Schriftgröße ' + Math.round(v * 100) + ' %'); };
+  const density = a.density === 'compact' ? 'compact' : 'normal';
+  const sizeCard = card('Schriftgröße & Dichte',
+    h('div.set-range-row',
+      h('button.btn.btn-small', { type: 'button', 'aria-label': 'Kleiner', onclick: () => stepFs(-0.05) }, 'A−'),
+      range,
+      h('button.btn.btn-small', { type: 'button', 'aria-label': 'Größer', onclick: () => stepFs(0.05) }, 'A+'),
+      pct,
+      fs !== 1 ? h('button.btn.btn-small.btn-ghost', { type: 'button', onclick: () => saveAppearance(ctx, (ap) => { ap.fontScale = 1; }, 'Schriftgröße 100 %') }, '100 %') : null),
+    explain('Vergrößert oder verkleinert den Inhalt (Kopfzeile und Menü bleiben gleich). Gut für große Bildschirme oder bessere Lesbarkeit.'),
+    h('div.set-density', { role: 'radiogroup', 'aria-label': 'Dichte' },
+      [['normal', 'Normal', 'Mehr Abstand, angenehm zu lesen'], ['compact', 'Kompakt', 'Weniger Abstand, mehr auf einen Blick']].map(([v, l, hlp]) => h('label.set-radio' + (density === v ? '.active' : ''),
+        h('input', { type: 'radio', name: 'density', value: v, checked: density === v, onchange: () => saveAppearance(ctx, (ap) => { ap.density = v; }, 'Dichte: ' + l) }),
+        h('span.set-radio-text', h('strong', l), h('small', hlp))))));
+
+  // Vorschau
+  const previewCard = card('Vorschau', appearancePreview(ctx));
+  previewCard.classList.add('set-sticky-preview');
+
+  const isDefault = preset === 'navy' && !a.primary && !a.accent && fs === 1 && density === 'normal' && theme === 'auto';
+  const resetCard = card(null,
+    h('div.row', h('div.grow', h('strong', 'Alles zurücksetzen'), h('p.set-explain', 'Stellt Navy & Gold, automatische Helligkeit, 100 % Schrift und normale Dichte wieder her. Kalenderfarben bleiben unverändert.')),
+      h('button.btn', { type: 'button', disabled: isDefault, onclick: async () => {
+        if (!(await confirmDialog('Darstellung auf den Standard zurücksetzen?', { title: 'Zurücksetzen', ok: 'Zurücksetzen' }))) return;
+        ctx.store.update((st) => { st.settings.theme = 'auto'; st.settings.appearance = { ...appearance(st), preset: 'navy', primary: '', accent: '', fontScale: 1, density: 'normal' }; }, 'Darstellung zurückgesetzt');
+        toast('Darstellung zurückgesetzt.', { type: 'success', action: { label: 'Rückgängig', run: () => ctx.store.undo() } });
+      } }, '↺ Zurücksetzen')));
+
+  root.append(h('div.set-split',
+    h('div.set-split-main', themeCard, presetCard, ownCard, sizeCard, resetCard),
+    h('div.set-split-side', previewCard)));
+}
+
+/** Kontrast-Warnung: helle Hauptfarbe → weiße Schrift in der Kopfzeile schlecht lesbar */
+function contrastHint(primary) {
+  const [r, g, b] = hexToRgb(toHex(primary) || '#000000').map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const contrast = 1.05 / (lum + 0.05);
+  if (contrast >= 4.5) return null;
+  return h('p.set-warnbox.set-contrast', '⚠ Die Hauptfarbe ist sehr hell – die weiße Schrift in der Kopfzeile ist dann schlecht lesbar. Besser eine dunklere Farbe wählen.');
+}
+
+function appearancePreview(ctx) {
+  const name = ctx.state.settings.ownerName || 'Chef';
+  return h('div.set-preview-app', { 'aria-hidden': 'true' },
+    h('div.set-pv-top', h('span.set-pv-brand', h('img', { src: 'icons/icon.svg', alt: '', width: 18, height: 18 }), 'Chef-Kalender', h('i')), h('span.set-pv-pill', '✓ gespeichert')),
+    h('div.set-pv-body',
+      h('div.set-pv-side', h('span.active', '🗓 Planer'), h('span', '👥 Mitarbeiter'), h('span', '⚙️ Einstellungen')),
+      h('div.set-pv-main',
+        h('div.set-pv-tabs', h('span.active', 'Monat'), h('span', 'Woche'), h('span', 'Jahr')),
+        h('p', `Hallo ${name}! So sieht der Chef-Kalender aus.`),
+        h('div.row', h('span.btn.btn-small.btn-primary', 'Speichern'), h('span.btn.btn-small.btn-gold', 'Excel'), h('span.btn.btn-small', 'Abbrechen')),
+        h('div.row.set-pv-ampel', ['under', 'relaxed', 'ok', 'over'].map((st) => h('span.status-badge.status-' + st, AMPEL_SHORT[st]))),
+        h('div.row', h('span.code-chip', { style: { background: '#92d050', color: '#14320a' } }, 'u'), h('span.code-chip', { style: { background: '#ff0000', color: '#fff' } }, 'k'), h('span.code-chip', { style: { background: '#dbeafe', color: '#1e3a8a' } }, 't'), h('span.muted', 'Kürzel')))));
+}
+
+// =====================================================================================
+// KALENDERFARBEN
+// =====================================================================================
+const COLOR_HELP = {
+  '--c-holiday': 'Gesetzliche Feiertage', '--c-custom': 'Karneval, Heiligabend …', '--c-event': 'Eigene Termine', '--c-birthday': 'Geburtstage & Jubiläen',
+  '--c-school': 'Schulferien (Hintergrund)', '--c-duty': 'Notdienst-Tage', '--c-sunday': 'Sonntage (grau)', '--c-today': 'Der heutige Tag',
+  '--c-week': 'Die laufende Woche', '--c-over-hours': 'Überstunden-Konto im Plus', '--c-minus-hours': 'Überstunden-Konto im Minus', '--c-daynote': 'Kurze Info zu einem Tag',
+  '--st-under': 'Zu wenig Personal', '--st-relaxed': 'Zu wenig, aber in den Ferien erlaubt', '--st-ok': 'Genau so viele wie nötig', '--st-over': 'Mehr als nötig (Puffer)',
+};
+
+function renderCalendarColors(root, ctx) {
+  const a = appearance(ctx.state);
+  const preview = calendarPreview();
+  const group = (title, vars, key, text) => {
+    const saved = a[key] || {};
+    const rows = vars.map(([prop, label]) => {
+      const own = saved[prop];
+      const def = defaultVar(prop);
+      const cur = toHex(own) || def;
+      const chip = h('span.set-cc-chip', { style: { background: cur } });
+      const inp = h('input.input.set-color', { type: 'color', value: cur, 'aria-label': 'Farbe für ' + label });
+      const val = h('code.set-color-val', cur.toUpperCase());
+      inp.addEventListener('input', () => { liveSet(prop, inp.value); chip.style.background = inp.value; val.textContent = inp.value.toUpperCase(); });
+      inp.addEventListener('change', () => saveAppearance(ctx, (ap) => { ap[key] = { ...(ap[key] || {}), [prop]: inp.value }; }, `Farbe „${label}“ geändert`));
+      return h('div.set-cc-row' + (own ? '.is-custom' : ''),
+        chip,
+        h('div.set-cc-label', h('strong', label), h('small', COLOR_HELP[prop] || '')),
+        h('div.set-cc-ctrl', inp, val,
+          own ? h('button.btn.btn-small.btn-ghost', { type: 'button', title: `Standardfarbe (${def.toUpperCase()}) wiederherstellen`, onclick: () => saveAppearance(ctx, (ap) => { const n = { ...(ap[key] || {}) }; delete n[prop]; ap[key] = n; }, `Farbe „${label}“: Standard`) }, '↺ Standard')
+            : h('span.set-cc-std', 'Standard')));
+    });
+    const n = Object.keys(saved).length;
+    return card(null,
+      h('div.card-head', h('h2', title), n ? h('button.btn.btn-small', { type: 'button', onclick: async () => {
+        if (!(await confirmDialog(`Alle ${n} angepassten Farben in „${title}“ auf den Standard zurücksetzen?`, { title: 'Zurücksetzen', ok: 'Zurücksetzen' }))) return;
+        saveAppearance(ctx, (ap) => { ap[key] = {}; }, title + ' zurückgesetzt');
+      } }, `↺ Alle ${n} zurücksetzen`) : h('span.muted', 'alles Standard')),
+      text ? explain(text) : null,
+      h('div.set-cc-list', rows));
+  };
+  const previewCard = card('Vorschau', preview, h('p.set-explain.set-pv-note', 'Tipp: Ziehe im Farbwähler – Vorschau, Planer und Kalender ändern sich sofort.'));
+  previewCard.classList.add('set-sticky-preview');
+  root.append(h('div.set-split',
+    h('div.set-split-main',
+      group('Kalender', CALENDAR_COLOR_VARS, 'calendarColors', 'Die Farben stammen aus der Legende der Excel. Im Dunkelmodus werden helle Standardfarben automatisch abgedunkelt – eigene Farben gelten in beiden Modi.'),
+      group('Ampel (Besetzung)', STATUS_COLOR_VARS, 'statusColors', 'Schrift- und Punktfarbe der Ampel im Planer und in der Besetzung. Achte auf gute Unterscheidbarkeit (auch bei Rot-Grün-Schwäche).')),
+    h('div.set-split-side', previewCard)));
+}
+
+const AMPEL_SHORT = { under: 'Zu wenig', relaxed: 'Ferien – ok', ok: 'Genau besetzt', over: 'Puffer' };
+
+function calendarPreview() {
+  const days = [
+    { wd: 'Mo', d: 14, cls: '', items: [['event', '10:00 Teamsitzung']], st: ['over', '6/5'] },
+    { wd: 'Di', d: 15, cls: 'is-hol', items: [['hol', 'Feiertag']], st: null },
+    { wd: 'Mi', d: 16, cls: 'is-today', items: [['bday', '🎂 Anna'], ['today', 'heute']], st: ['ok', '5/5'] },
+    { wd: 'Do', d: 17, cls: 'is-school', items: [['custom', 'Weiberfastnacht'], ['school', 'Ferien']], st: ['relaxed', '4/5'] },
+    { wd: 'Fr', d: 18, cls: '', items: [['duty', '🌙 Notdienst']], st: ['under', '3/5'] },
+    { wd: 'Sa', d: 19, cls: '', items: [['note', '📝 Inventur']], st: ['ok', '3/3'] },
+    { wd: 'So', d: 20, cls: 'is-sun', items: [], st: null },
+  ];
+  return h('div.set-cal-pv', { 'aria-hidden': 'true' },
+    h('div.set-cal-pv-week',
+      h('div.set-cal-pv-wk', h('b', 'KW 7'), h('span', 'aktuelle Woche')),
+      days.map((x) => h('div.set-cal-pv-day' + (x.cls ? '.' + x.cls : ''),
+        h('span.set-cal-pv-num', h('small', x.wd), h('b', x.d)),
+        h('span.set-cal-pv-items', x.items.map(([k, t]) => h('span.set-cal-pv-item.pv-' + k, t))),
+        h('span.set-cal-pv-st', x.st ? h('span.metric.status-' + x.st[0], x.st[1]) : h('span.metric.metric-none', '–'))))),
+    h('div.set-cal-pv-legend',
+      h('span.set-cal-pv-badge.pv-over', 'Konto +12,5 Std.'),
+      h('span.set-cal-pv-badge.pv-minus', 'Konto −4 Std.')),
+    h('div.set-cal-pv-legend', ['under', 'relaxed', 'ok', 'over'].map((st) => h('span.status-badge.status-' + st, AMPEL_SHORT[st]))));
+}
+
+// =====================================================================================
+// MARKIERUNGSFARBEN
+// =====================================================================================
+function markUsage(state) {
+  const counts = {};
+  for (const days of Object.values(state.entries || {})) for (const e of Object.values(days || {})) if (e?.mark) counts[e.mark] = (counts[e.mark] || 0) + 1;
+  return counts;
+}
+
+function renderMarkColors(root, ctx) {
+  const marks = markColors(ctx.state);
+  const usage = markUsage(ctx.state);
+  const total = Object.values(usage).reduce((x, y) => x + y, 0);
+  const upd = (i, fn, label) => ctx.store.update((s) => {
+    const list = (Array.isArray(s.settings.markColors) && s.settings.markColors.length === 6 ? s.settings.markColors : DEFAULT_MARK_COLORS).map((m) => ({ ...m }));
+    fn(list[i]); s.settings.markColors = list;
+  }, label);
+  const previewCells = [];
+  const rows = marks.map((m, i) => {
+    const def = DEFAULT_MARK_COLORS[i];
+    const sw = h('span.set-mark-sw', { style: { background: m.color } }, String(i + 1));
+    const color = h('input.input.set-color', { type: 'color', value: toHex(m.color) || def.color, 'aria-label': `Farbe ${i + 1}` });
+    const label = input({ value: m.label || '', maxlength: 30, placeholder: def.label, 'aria-label': `Bezeichnung Farbe ${i + 1}`, class: 'set-mark-label' });
+    color.addEventListener('input', () => { sw.style.background = color.value; previewCells[i]?.style.setProperty('--mk', color.value); });
+    color.addEventListener('change', () => upd(i, (x) => { x.color = color.value; }, `Markierungsfarbe ${i + 1} geändert`));
+    label.addEventListener('input', () => { const t = previewCells[i]?.querySelector('.set-mark-tip'); if (t) t.textContent = label.value || def.label; });
+    label.addEventListener('change', () => { const v = label.value.trim() || def.label; upd(i, (x) => { x.label = v; }, `Markierung „${v}“ benannt`); });
+    const n = usage[m.id] || 0;
+    const changed = m.color.toLowerCase() !== def.color || m.label !== def.label;
+    return h('div.set-mark-row',
+      sw,
+      h('div.set-mark-fields', label, h('div.set-mark-ctrl', color, h('code.set-color-val', m.color.toUpperCase()))),
+      h('span.set-mark-count' + (n ? '' : '.muted'), { title: 'So oft im Planer verwendet' }, n ? `${n}× verwendet` : 'nicht verwendet'),
+      changed ? h('button.icon-btn', { type: 'button', title: `Standard (${def.label}) wiederherstellen`, 'aria-label': `Farbe ${i + 1} auf Standard`, onclick: () => upd(i, (x) => { x.color = def.color; x.label = def.label; }, `Markierung ${i + 1} zurückgesetzt`) }, '↺') : h('span.set-mark-spacer'));
+  });
+
+  const st = ctx.state.staff.find((x) => x.active !== false) || { name: 'Anna Beispiel' };
+  const pvRow = h('div.set-mark-pv', { 'aria-hidden': 'true' },
+    h('div.set-mark-pv-name', st.short || st.name),
+    marks.map((m, i) => {
+      const code = ['t', 'v', 'u', 't', 'n', 'k'][i];
+      const cell = h('div.set-mark-pv-cell', codeChip(ctx.state, code, { small: true }), h('span.set-mark-tip', m.label));
+      cell.style.setProperty('--mk', m.color);
+      previewCells.push(cell);
+      return cell;
+    }));
+
+  const isDefault = marks.every((m, i) => m.color.toLowerCase() === DEFAULT_MARK_COLORS[i].color && m.label === DEFAULT_MARK_COLORS[i].label);
+  root.append(
+    card('Deine 6 Markierungsfarben',
+      explain('Im Planer klickst du eine Person an einem Tag an und wählst eine dieser Farben – z.B. um zu zeigen, dass an dem Tag etwas Besonderes ist. Gib jeder Farbe eine Bezeichnung, damit alle wissen, was sie bedeutet (z.B. „Arzttermin“, „Schule“, „Prüfung“).'),
+      h('div.set-mark-list', rows),
+      h('div.row.set-actions',
+        h('span.muted', total ? `Insgesamt ${total} Markierungen im Planer.` : 'Noch keine Markierungen im Planer.'),
+        h('span.grow'),
+        h('button.btn', { type: 'button', disabled: isDefault, onclick: async () => {
+          if (!(await confirmDialog('Alle 6 Markierungsfarben und Bezeichnungen auf den Standard zurücksetzen? Vorhandene Markierungen im Planer bleiben erhalten, bekommen aber die Standardfarbe.', { title: 'Standard wiederherstellen', ok: 'Wiederherstellen' }))) return;
+          ctx.store.update((s) => { s.settings.markColors = DEFAULT_MARK_COLORS.map((m) => ({ ...m })); }, 'Markierungsfarben zurückgesetzt');
+        } }, '↺ Standard wiederherstellen'))),
+    card('Vorschau im Planer', pvRow,
+      h('p.set-explain.set-pv-note', 'So ungefähr sieht eine markierte Zelle aus: farbiger Rahmen und Ecke. Fährst du im Planer mit der Maus darüber, erscheint die Bezeichnung.')),
+    card('Tipps',
+      h('ul.set-list',
+        h('li', 'Eine Markierung ist unabhängig vom Kürzel: „Eintrag löschen“ entfernt das Kürzel, aber nicht die Markierung – und umgekehrt.'),
+        h('li', 'Kräftige, gut unterscheidbare Farben funktionieren am besten – auch im Ausdruck.'),
+        h('li', 'Für Abwesenheiten (Urlaub, Krank, Schule) nimmst du besser ein Kürzel – das zählt dann auch für Besetzung und Urlaubskonto.'))));
+}
+
+// =====================================================================================
+// PASSWORT & SICHERHEIT
+// =====================================================================================
+const AUTOLOCK = [{ value: '0', label: 'nie' }, { value: '5', label: 'nach 5 Minuten' }, { value: '10', label: 'nach 10 Minuten' }, { value: '15', label: 'nach 15 Minuten' }, { value: '30', label: 'nach 30 Minuten' }, { value: '60', label: 'nach 60 Minuten' }];
+
+/** Grobe Passwortstärke 0–4 */
+export function passwordStrength(pw) {
+  const s = String(pw || '');
+  if (!s) return { score: 0, label: '' };
+  let score = 0;
+  if (s.length >= 8) score++;
+  if (s.length >= 12) score++;
+  if (s.length >= 16) score++;
+  const classes = [/[a-zäöüß]/, /[A-ZÄÖÜ]/, /\d/, /[^A-Za-z0-9äöüÄÖÜß]/].filter((r) => r.test(s)).length;
+  if (classes >= 3) score++;
+  if (/^(.)\1+$/.test(s) || /^(1234|passwort|password|qwert|apotheke)/i.test(s)) score = 0;
+  if (s.length < 8) score = Math.min(score, 1);
+  score = Math.min(4, score);
+  return { score, label: ['sehr schwach', 'schwach', 'mittel', 'gut', 'stark'][score] };
+}
+
+function pwInput(label, attrs = {}) {
+  const inp = h('input.input', { type: 'password', autocomplete: 'new-password', ...attrs, 'aria-label': label });
+  const eye = h('button.icon-btn.set-pw-eye', { type: 'button', title: 'Passwort anzeigen', 'aria-label': 'Passwort anzeigen', onclick: () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; eye.textContent = show ? '🙈' : '👁'; } }, '👁');
+  return { el: h('label.field', h('span.field-label', label), h('span.set-pw-wrap', inp, eye)), input: inp };
+}
+
+function strengthMeter(inp) {
+  const bar = h('span.set-strength-bar');
+  const txt = h('small.set-strength-txt');
+  const wrap = h('div.set-strength', { 'data-score': '0' }, h('span.set-strength-track', bar), txt);
+  const upd = () => { const r = passwordStrength(inp.value); wrap.dataset.score = String(inp.value ? r.score : -1); bar.style.width = inp.value ? ((r.score + 1) * 20) + '%' : '0'; txt.textContent = inp.value ? 'Stärke: ' + r.label + (inp.value.length < 8 ? ` (noch ${8 - inp.value.length} Zeichen)` : '') : 'Mindestens 8 Zeichen. Tipp: ein ganzer Satz, z.B. „Mein Hund frisst 3 Möhren!“'; };
+  inp.addEventListener('input', upd);
+  upd();
+  return wrap;
+}
+
+function errText(e) { return String(e?.message || e || 'Unbekannter Fehler'); }
+
+function renderSecurity(root, ctx) {
+  const sec = ctx.store.security;
+  const s = ctx.state.settings;
+  const secSettings = { autoLockMinutes: 15, lockOnStart: true, ...(s.security || {}) };
+  const available = secAvailable(sec);
+  const enabled = available && !!safe(() => sec.isEnabled());
+  const role = enabled ? safe(() => sec.role?.()) : null;
+  const viewer = enabled && (role === 'viewer' || !!safe(() => sec.isReadOnly?.()));
+  const info = enabled ? safe(() => sec.info?.(), null) : null;
+  const hasViewerPw = info ? !!info.hasViewer : null;
+  const viaRecovery = enabled && safe(() => sec.unlockedWith?.()) === 'recovery';
+  const call = async (fn, ok) => {
+    try { const r = await fn(); if (ok) toast(ok, { type: 'success', timeout: 5000 }); ctx.refresh(); return r ?? true; } catch (e) { console.error(e); toast(errText(e), { type: 'error', timeout: 6000 }); return null; }
+  };
+
+  // Status
+  const statusCard = card(null,
+    h('div.set-sec-status' + (enabled ? '.is-on' : '.is-off'),
+      h('span.set-sec-icon', { 'aria-hidden': 'true' }, enabled ? '🔒' : '🔓'),
+      h('div.grow',
+        h('h2', !available ? 'Passwortschutz wird geladen …' : enabled ? 'Passwortschutz ist eingeschaltet' : 'Passwortschutz ist ausgeschaltet'),
+        h('p.set-explain', !available
+          ? 'Dieser Teil des Programms ist noch nicht verfügbar. Lade die Seite neu – falls die Meldung bleibt, ist der Passwortschutz in dieser Version noch nicht enthalten.'
+          : enabled
+            ? (viewer ? 'Du bist mit dem Nur-Lesen-Passwort angemeldet: du kannst alles ansehen, aber nichts ändern.' : 'Du bist mit dem Haupt-Passwort angemeldet (volle Rechte). Deine Daten werden verschlüsselt im Browser gespeichert.')
+            : 'Jeder, der an diesen Computer kommt, kann den Chef-Kalender öffnen – auch Krankheitstage und Notizen. Schalte den Schutz ein, wenn andere Zugriff auf das Gerät haben.')),
+      enabled ? h('div.set-sec-role', h('span.pill', viewer ? '👁 Nur lesen' : '👑 Chef (volle Rechte)'),
+        h('button.btn.btn-primary', { type: 'button', onclick: () => { try { sec.lock(); } catch (e) { toast(errText(e), { type: 'error' }); } } }, '🔒 Jetzt sperren')) : null));
+
+  const cards = [statusCard];
+
+  if (available && !enabled) cards.push(enableCard(ctx, sec));
+
+  if (available && enabled && !viewer) {
+    // Passwort ändern
+    const oldPw = pwInput('Aktuelles Passwort (oder Wiederherstellungscode)', { autocomplete: 'current-password' });
+    const newPw = pwInput('Neues Passwort');
+    const newPw2 = pwInput('Neues Passwort wiederholen');
+    const err1 = h('p.danger-text.set-err', { role: 'alert' });
+    const changeCard = card('Passwort ändern',
+      viaRecovery ? h('p.set-warnbox', '🔑 Du hast mit dem Wiederherstellungscode entsperrt. Vergib jetzt am besten ein neues Passwort – oben den Code eingeben, darunter das neue Passwort.') : null,
+      h('div.form-grid.set-sec-form', oldPw.el, h('div.stack', newPw.el, strengthMeter(newPw.input)), newPw2.el),
+      err1,
+      h('div.row.set-actions', h('button.btn.btn-primary', { type: 'button', onclick: async (e) => {
+        err1.textContent = '';
+        if (!oldPw.input.value) { err1.textContent = 'Bitte das aktuelle Passwort eingeben.'; oldPw.input.focus(); return; }
+        if (newPw.input.value.length < 8) { err1.textContent = 'Das neue Passwort muss mindestens 8 Zeichen haben.'; newPw.input.focus(); return; }
+        if (newPw.input.value !== newPw2.input.value) { err1.textContent = 'Die beiden neuen Passwörter stimmen nicht überein.'; newPw2.input.focus(); return; }
+        e.target.disabled = true;
+        try { await sec.changePassword(oldPw.input.value, newPw.input.value); toast('Passwort geändert. Dein Wiederherstellungscode bleibt gültig.', { type: 'success', timeout: 5000 }); ctx.refresh(); } catch (x) { err1.textContent = errText(x); e.target.disabled = false; }
+      } }, 'Passwort ändern')));
+
+    // Nur-Lesen-Passwort
+    const vAdmin = pwInput('Dein Haupt-Passwort (zur Bestätigung)', { autocomplete: 'current-password' });
+    const vPw = pwInput('Nur-Lesen-Passwort für Mitarbeitende');
+    const err2 = h('p.danger-text.set-err', { role: 'alert' });
+    const viewerCard = card('Nur-Lesen-Zugang für Mitarbeitende',
+      explain('Mit einem zweiten Passwort können z.B. Mitarbeitende den Kalender ansehen, aber nichts ändern. Es muss sich vom Haupt-Passwort unterscheiden.'),
+      hasViewerPw === true ? h('p', '✅ Ein Nur-Lesen-Passwort ist eingerichtet.') : hasViewerPw === false ? h('p.muted', 'Derzeit ist kein Nur-Lesen-Passwort eingerichtet.') : null,
+      h('div.form-grid.set-sec-form', vAdmin.el, h('div.stack', vPw.el, strengthMeter(vPw.input))),
+      err2,
+      h('div.row.set-actions',
+        h('button.btn.btn-primary', { type: 'button', onclick: async (e) => {
+          err2.textContent = '';
+          if (!vAdmin.input.value) { err2.textContent = 'Bitte dein Haupt-Passwort eingeben.'; vAdmin.input.focus(); return; }
+          if (vPw.input.value.length < 8) { err2.textContent = 'Das Nur-Lesen-Passwort muss mindestens 8 Zeichen haben.'; vPw.input.focus(); return; }
+          if (vPw.input.value === vAdmin.input.value) { err2.textContent = 'Das Nur-Lesen-Passwort muss sich vom Haupt-Passwort unterscheiden.'; return; }
+          e.target.disabled = true;
+          try { await sec.setViewerPassword(vAdmin.input.value, vPw.input.value); toast('Nur-Lesen-Passwort gespeichert.', { type: 'success' }); ctx.refresh(); } catch (x) { err2.textContent = errText(x); e.target.disabled = false; }
+        } }, 'Nur-Lesen-Passwort setzen'),
+        hasViewerPw !== false ? h('button.btn.btn-ghost', { type: 'button', onclick: async (e) => {
+          err2.textContent = '';
+          if (!vAdmin.input.value) { err2.textContent = 'Bitte dein Haupt-Passwort eingeben, um den Nur-Lesen-Zugang zu entfernen.'; vAdmin.input.focus(); return; }
+          e.target.disabled = true;
+          try { await sec.setViewerPassword(vAdmin.input.value, null); toast('Nur-Lesen-Zugang entfernt.', { type: 'success' }); ctx.refresh(); } catch (x) { err2.textContent = errText(x); e.target.disabled = false; }
+        } }, 'Nur-Lesen-Zugang entfernen') : null));
+
+    // Wiederherstellungscode
+    const rAdmin = pwInput('Dein Haupt-Passwort', { autocomplete: 'current-password' });
+    const err3 = h('p.danger-text.set-err', { role: 'alert' });
+    const recoveryCard = card('Wiederherstellungscode',
+      explain('Mit dem Wiederherstellungscode kommst du an deine Daten, falls du das Passwort vergisst. Hast du ihn verlegt, erzeuge hier einen neuen – der alte Code ist dann ungültig.'),
+      h('div.form-grid.set-sec-form', rAdmin.el),
+      err3,
+      h('div.row.set-actions', h('button.btn', { type: 'button', onclick: async (e) => {
+        err3.textContent = '';
+        if (!rAdmin.input.value) { err3.textContent = 'Bitte dein Haupt-Passwort eingeben.'; rAdmin.input.focus(); return; }
+        e.target.disabled = true;
+        try { const code = await sec.newRecoveryCode(rAdmin.input.value); rAdmin.input.value = ''; await recoveryDialog(typeof code === 'string' ? code : code?.recoveryCode, { renewed: true }); ctx.refresh(); } catch (x) { err3.textContent = errText(x); e.target.disabled = false; }
+      } }, '🔑 Neuen Wiederherstellungscode erzeugen')));
+
+    // Ausschalten
+    const dAdmin = pwInput('Dein Haupt-Passwort', { autocomplete: 'current-password' });
+    const err4 = h('p.danger-text.set-err', { role: 'alert' });
+    const disableCard = card('Passwortschutz ausschalten',
+      explain('Die Daten werden danach wieder unverschlüsselt im Browser gespeichert. Jeder mit Zugang zu diesem Computer kann sie dann lesen.'),
+      h('div.form-grid.set-sec-form', dAdmin.el),
+      err4,
+      h('div.row.set-actions', h('button.btn.btn-danger', { type: 'button', onclick: async (e) => {
+        err4.textContent = '';
+        if (!dAdmin.input.value) { err4.textContent = 'Bitte dein Haupt-Passwort eingeben.'; dAdmin.input.focus(); return; }
+        if (!(await confirmDialog('Passwortschutz wirklich ausschalten? Die Daten sind danach nicht mehr verschlüsselt.', { title: 'Schutz ausschalten', ok: 'Ausschalten', danger: true }))) return;
+        e.target.disabled = true;
+        try { await sec.disable(dAdmin.input.value); toast('Passwortschutz ausgeschaltet.', { type: 'success' }); ctx.refresh(); } catch (x) { err4.textContent = errText(x); e.target.disabled = false; }
+      } }, 'Schutz ausschalten …')));
+    disableCard.classList.add('set-danger');
+
+    cards.push(h('div.grid-2', changeCard, viewerCard), recoveryCard);
+    cards.push(lockCard(ctx, secSettings, enabled), disableCard);
+  } else if (!viewer) {
+    cards.push(lockCard(ctx, secSettings, enabled));
+  }
+
+  cards.push(card('So schützt der Chef-Kalender deine Daten',
+    h('ul.set-list',
+      h('li', h('strong', 'Verschlüsselung im Browser: '), 'Bei eingeschaltetem Schutz werden alle Daten mit AES-256 verschlüsselt, bevor sie gespeichert werden. Das Passwort selbst wird nirgends gespeichert.'),
+      h('li', h('strong', 'Wiederherstellungscode: '), 'Er ist der Ersatzschlüssel. Drucke ihn aus oder schreibe ihn auf und bewahre ihn sicher auf (z.B. im Tresor).'),
+      h('li.danger-text', h('strong', 'Wichtig: '), 'Ohne Passwort UND ohne Wiederherstellungscode sind die Daten verloren – niemand (auch nicht der Entwickler) kann sie dann wiederherstellen.'),
+      h('li', h('strong', 'Sicherungen: '), 'Beim Herunterladen einer Sicherung (Daten & Sicherung) wählst du, ob die Datei verschlüsselt (empfohlen) oder unverschlüsselt erstellt wird.'),
+      h('li', h('strong', 'Nur-Lesen-Zugang: '), 'Mitarbeitende mit dem zweiten Passwort sehen alles, können aber nichts ändern – auch keine Einstellungen.'),
+      h('li', 'Die Sperre schützt vor neugierigen Blicken. Sperre trotzdem auch Windows (', h('kbd', 'Win'), '+', h('kbd', 'L'), '), wenn du den Platz verlässt.'))));
+
+  root.append(...cards);
+}
+
+function enableCard(ctx, sec) {
+  const pw = pwInput('Passwort *');
+  const pw2 = pwInput('Passwort wiederholen *');
+  const withViewer = checkbox('Zusätzlich ein Nur-Lesen-Passwort für Mitarbeitende einrichten', false);
+  const vPw = pwInput('Nur-Lesen-Passwort');
+  const vBox = h('div.stack.hidden.set-sec-viewer', vPw.el, strengthMeter(vPw.input), h('small.muted', 'Wer sich damit anmeldet, kann alles ansehen, aber nichts ändern.'));
+  withViewer.input.addEventListener('change', () => vBox.classList.toggle('hidden', !withViewer.input.checked));
+  const err = h('p.danger-text.set-err', { role: 'alert' });
+  const btn = h('button.btn.btn-primary', { type: 'button' }, '🔒 Passwortschutz einschalten');
+  btn.addEventListener('click', async () => {
+    err.textContent = '';
+    const a = pw.input.value;
+    if (a.length < 8) { err.textContent = 'Das Passwort muss mindestens 8 Zeichen haben.'; pw.input.focus(); return; }
+    if (passwordStrength(a).score < 1) { err.textContent = 'Dieses Passwort ist zu leicht zu erraten. Bitte wähle ein anderes.'; pw.input.focus(); return; }
+    if (a !== pw2.input.value) { err.textContent = 'Die beiden Passwörter stimmen nicht überein.'; pw2.input.focus(); return; }
+    let viewerPw = null;
+    if (withViewer.input.checked) {
+      viewerPw = vPw.input.value;
+      if (viewerPw.length < 8) { err.textContent = 'Das Nur-Lesen-Passwort muss mindestens 8 Zeichen haben.'; vPw.input.focus(); return; }
+      if (viewerPw === a) { err.textContent = 'Das Nur-Lesen-Passwort muss sich vom Haupt-Passwort unterscheiden.'; vPw.input.focus(); return; }
+    }
+    btn.disabled = true;
+    btn.textContent = 'Wird verschlüsselt …';
+    let res;
+    try { res = await sec.enable(a, { viewerPw }); } catch (e) { console.error(e); err.textContent = errText(e); btn.disabled = false; btn.textContent = '🔒 Passwortschutz einschalten'; return; }
+    const code = typeof res === 'string' ? res : res?.recoveryCode;
+    if (code) await recoveryDialog(code);
+    toast('Passwortschutz ist eingeschaltet. Deine Daten sind jetzt verschlüsselt.', { type: 'success', timeout: 6000 });
+    ctx.refresh();
+  });
+  const supported = safe(() => sec.isSupported?.(), true) !== false;
+  if (!supported) btn.disabled = true;
+  return card('Passwortschutz einschalten',
+    supported ? null : h('p.set-warnbox', '⚠ Dieser Browser kann nicht verschlüsseln. Bitte nutze einen aktuellen Microsoft Edge oder Google Chrome.'),
+    explain('Nach dem Einschalten fragt der Chef-Kalender beim Öffnen nach dem Passwort. Die Daten werden verschlüsselt gespeichert. Du bekommst einen Wiederherstellungscode – bitte sicher aufbewahren!'),
+    h('div.form-grid.set-sec-form', h('div.stack', pw.el, strengthMeter(pw.input)), pw2.el),
+    h('div.set-switch', withViewer.el, vBox),
+    err,
+    h('div.row.set-actions', btn));
+}
+
+function lockCard(ctx, secSettings, enabled) {
+  const sel = select(AUTOLOCK, String(secSettings.autoLockMinutes ?? 15), {
+    'aria-label': 'Automatisch sperren',
+    onchange: (e) => ctx.store.update((s) => { s.settings.security = { ...(s.settings.security || {}), autoLockMinutes: Number(e.target.value) }; }, 'Automatische Sperre geändert'),
+  });
+  return card('Automatische Sperre',
+    h('div.form-grid.set-sec-form',
+      field('Sperren, wenn nicht benutzt', sel, enabled ? 'Danach ist zum Weiterarbeiten das Passwort nötig.' : 'Wirkt, sobald der Passwortschutz eingeschaltet ist.'),
+      h('div.field', h('span.field-label', 'Beim Start'), h('p.set-explain.set-start-info', enabled ? '🔒 Beim Öffnen wird immer nach dem Passwort gefragt – die Daten sind verschlüsselt und können ohne Passwort gar nicht gelesen werden.' : 'Sobald der Passwortschutz an ist, fragt der Chef-Kalender beim Öffnen immer nach dem Passwort.'))));
+}
+
+/** Großer Dialog mit dem Wiederherstellungscode. Schließen erst nach Bestätigung möglich (kein Esc, kein Klick daneben). */
+function recoveryDialog(code, { renewed = false } = {}) {
+  return new Promise((resolve) => {
+    if (!code) { resolve(); return; }
+    const prevFocus = document.activeElement;
+    const confirmBox = checkbox('Ich habe den Code sicher aufbewahrt (ausgedruckt oder aufgeschrieben).', false);
+    const done = h('button.btn.btn-primary', { type: 'button', disabled: true }, 'Fertig');
+    confirmBox.input.addEventListener('change', () => { done.disabled = !confirmBox.input.checked; });
+    const codeEl = h('div.set-recovery-code', { tabindex: '0', 'aria-label': 'Wiederherstellungscode' }, code);
+    const copy = h('button.btn', { type: 'button', onclick: async () => {
+      try { await navigator.clipboard.writeText(code); copy.textContent = '✓ Kopiert'; } catch { const r = document.createRange(); r.selectNodeContents(codeEl); getSelection().removeAllRanges(); getSelection().addRange(r); copy.textContent = 'Markiert – Strg+C drücken'; }
+      setTimeout(() => { copy.textContent = '📋 Kopieren'; }, 2500);
+    } }, '📋 Kopieren');
+    const print = h('button.btn', { type: 'button', onclick: () => printRecovery(code) }, '🖨 Drucken');
+    const dlg = h('div.modal.set-recovery', { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Dein Wiederherstellungscode', tabindex: '-1' },
+      h('header.modal-head', h('h2', renewed ? '🔑 Dein neuer Wiederherstellungscode' : '🔑 Dein Wiederherstellungscode')),
+      h('div.modal-body.stack',
+        h('p', 'Mit diesem Code kommst du an deine Daten, wenn du das Passwort vergessen hast. ', h('strong', 'Er wird nur jetzt angezeigt.')),
+        codeEl,
+        h('div.row', copy, print),
+        h('div.set-warnbox', h('strong', '⚠ Ohne Passwort und ohne diesen Code sind deine Daten für immer verloren.'), h('br'), 'Drucke ihn aus oder schreibe ihn ab und bewahre ihn getrennt vom Computer auf – nicht als Datei auf demselben Computer.'),
+        renewed ? h('p.muted', 'Der bisherige Wiederherstellungscode ist ab sofort ungültig.') : null,
+        confirmBox.el),
+      h('footer.modal-actions', done));
+    const backdrop = h('div.modal-backdrop.set-recovery-backdrop', dlg);
+    const trap = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); }
+      if (e.key === 'Tab') {
+        const f = [...dlg.querySelectorAll('button:not(:disabled), input, [tabindex="0"]')];
+        if (!f.length) return;
+        if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+      }
+    };
+    done.addEventListener('click', () => { document.removeEventListener('keydown', trap, true); backdrop.remove(); prevFocus?.focus?.(); resolve(); });
+    document.addEventListener('keydown', trap, true);
+    document.body.appendChild(backdrop);
+    setTimeout(() => codeEl.focus(), 30);
+  });
+}
+
+function printRecovery(code) {
+  const w = window.open('', '_blank', 'width=640,height=520');
+  if (!w) { toast('Das Druckfenster wurde blockiert. Bitte schreibe den Code ab.', { type: 'warn' }); return; }
+  const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  w.document.write(`<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Chef-Kalender – Wiederherstellungscode</title>
+<style>body{font:15px/1.5 "Segoe UI",Arial,sans-serif;margin:40px;color:#111}h1{font-size:20px}.code{font:700 22px ui-monospace,Consolas,monospace;letter-spacing:2px;border:2px dashed #333;padding:18px;margin:20px 0;word-break:break-all;text-align:center}small{color:#555}</style></head>
+<body><h1>Chef-Kalender – Wiederherstellungscode</h1><p>Erstellt am ${esc(new Date().toLocaleString('de-DE'))}</p>
+<div class="code">${esc(code)}</div>
+<p>Mit diesem Code kannst du deine Daten entschlüsseln, falls du das Passwort vergessen hast.</p>
+<p><strong>Sicher aufbewahren</strong> (z.B. im Tresor) und nicht weitergeben. Ohne Passwort und ohne diesen Code sind die Daten verloren.</p>
+<small>Erzeugst du einen neuen Code, ist dieser hier ungültig.</small>
+<script>window.onload=function(){window.print();}<\/script></body></html>`);
+  w.document.close();
 }

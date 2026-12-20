@@ -100,3 +100,9 @@ Siehe `docs/EXCEL-ABGLEICH.md` (jede Excel-Funktion → Stelle in der App, inkl.
 - Samstag ist Arbeitstag (nur Sonntag grau).
 - Deutsch, Du-Form, klare Beschriftungen, keine Fachbegriffe aus der Programmierung in der Oberfläche.
 - Barrierearm: Buttons mit `aria-label`/`title`, Tastaturbedienung, Kontraste.
+
+## Erweiterung (Dezember 2026): Tagesinfo, Markierungen, Darstellung, Passwort
+- `state.dayNotes[iso]` – kurze Tagesinfo (für alle sichtbar). `engine.dayInfo(...).note` liefert sie.
+- `entries[staffId][iso].mark` – Markierung Person+Tag, Wert = id aus `settings.markColors` (6 Einträge `{id:'m1'..'m6', color, label}`). `engine.markFor(state, staffId, iso)` → `{id,color,label}|null`. Ein Eintrag kann NUR eine Markierung haben (ohne Code) – „Eintrag löschen“ (Code entfernen) darf die Markierung nicht entfernen und umgekehrt.
+- `settings.appearance` – `{preset, primary, accent, fontScale, density, calendarColors{'--c-…':hex}, statusColors{'--st-…':hex}}`; `app.js applyTheme()` setzt daraus CSS-Variablen (`THEME_PRESETS`, `CALENDAR_COLOR_VARS`, `STATUS_COLOR_VARS` in model.js). Neue Variable `--c-daynote` (Tagesinfo).
+- `settings.security` – `{autoLockMinutes, lockOnStart}` (keine Geheimnisse!). Passwort/Verschlüsselung: siehe `js/core/crypto.js` und `store.security`.

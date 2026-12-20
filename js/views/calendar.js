@@ -3,6 +3,7 @@
 // Routen-Parameter: view=month|week|year|agenda, d=YYYY-MM-DD, aus=<ausgeblendete Filter, kommagetrennt>, p=<Person>, n=<Tage in der Liste>
 import { h, modal, confirmDialog, toast, field, input, select, checkbox, formValues, download, num } from '../ui/dom.js';
 import { dayDetails, statusBadge } from '../ui/common.js';
+import * as C from '../ui/common.js';
 import * as E from '../core/engine.js';
 import * as D from '../core/dates.js';
 import { uid, METRICS } from '../core/model.js';
@@ -31,6 +32,8 @@ const FILTERS = [
   { id: 'bday', label: 'Geburtstage', sw: 'sw-bday' },
   { id: 'evPriv', label: 'Termine privat', sw: 'sw-privat' },
   { id: 'evApo', label: 'Termine Apotheke & Team', sw: 'sw-apotheke' },
+  { id: 'note', label: 'Tagesinfos', sw: 'sw-note' },
+  { id: 'mark', label: 'Markierungen', sw: 'sw-mark' },
 ];
 const VIEWS = [
   { id: 'month', label: 'Monat' },
@@ -92,6 +95,9 @@ function eventVisible(state, ev, F, p) {
 function collect(state, iso, ph, F, p) {
   const info = E.dayInfo(state, iso);
   const items = [];
+  if (F.note && info.note) items.push({ kind: 'note', label: info.note });
+  const marks = F.mark ? marksOn(state, iso, ph, p) : [];
+  const markOf = new Map(marks.map((x) => [x.staff.id, x.mark]));
   if (F.hol) for (const x of info.holidays) items.push({ kind: 'hol', sub: x.kind, label: x.name, closed: x.closed });
   if (F.school && info.school) items.push({ kind: 'school', label: info.school.name || 'Schulferien', school: info.school });
   if (F.duty) {
@@ -108,10 +114,13 @@ function collect(state, iso, ph, F, p) {
     const s = E.staffingDay(state, iso, ph);
     for (const a of [...s.absent, ...s.requests]) {
       if (p && a.staff.id !== p) continue;
-      items.push({ kind: 'abs', staff: a.staff, code: a.status.code, def: a.status.codeDef, request: a.status.request,
+      items.push({ kind: 'abs', staff: a.staff, code: a.status.code, def: a.status.codeDef, request: a.status.request, mark: markOf.get(a.staff.id) || null,
         label: `${shortName(a.staff)} ${a.status.codeDef?.label || a.status.code}` });
+      markOf.delete(a.staff.id);
     }
   }
+  // Markierte Personen ohne eigenen Abwesenheits-Chip
+  for (const x of marks) if (markOf.has(x.staff.id)) items.push({ kind: 'mark', staff: x.staff, mark: x.mark, label: `${shortName(x.staff)} – ${x.mark.label || 'Markierung'}` });
   if (F.bday) for (const b of info.birthdays) items.push({ kind: 'bday', label: b.name + (b.age ? ` (${b.age})` : ''), b });
   for (const ev of info.events) {
     if (!eventVisible(state, ev, F, p)) continue;
@@ -178,6 +187,54 @@ function rangeText(a, b) {
 
 function codeStyle(def) {
   return def ? { background: def.color, color: def.text || '#000' } : {};
+}
+
+// ---------- Tagesinfo & Markierungen ----------
+const NOTE_MAX = 300;
+
+/** Markierte Personen eines Tages → [{staff, mark:{id,color,label}}] */
+export function marksOn(state, iso, ph = 'all', p = '') {
+  const out = [];
+  for (const st of E.staffList(state, { pharmacyId: ph })) {
+    if (p && st.id !== p) continue;
+    const m = E.markFor(state, st.id, iso);
+    if (m) out.push({ staff: st, mark: m });
+  }
+  return out;
+}
+
+/** Kleiner Farbpunkt einer Markierung (mit Tooltip) */
+export function markDot(mark, who = '') {
+  const t = (who ? who + ': ' : '') + (mark.label || 'Markierung');
+  return h('i.cal-mark', { style: { background: mark.color }, title: t, 'aria-label': 'Markierung ' + t, role: 'img' });
+}
+
+/** Tagesinfo speichern (leerer Text = löschen) */
+export function saveDayNote(store, iso, text) {
+  const t = String(text || '').trim().slice(0, NOTE_MAX);
+  store.update((d) => { d.dayNotes ||= {}; if (t) d.dayNotes[iso] = t; else delete d.dayNotes[iso]; }, t ? 'Tagesinfo gespeichert' : 'Tagesinfo gelöscht');
+  toast(t ? 'Tagesinfo gespeichert.' : 'Tagesinfo gelöscht.', { type: 'success', timeout: 1800 });
+}
+
+/** Eigener kleiner Editor (falls common.editDayNote nicht vorhanden ist) */
+function localDayNoteEditor(state, store, iso) {
+  const cur = state.dayNotes?.[iso] || '';
+  const ta = h('textarea.input.cal-notearea', { rows: 3, maxlength: String(NOTE_MAX), autofocus: true, placeholder: 'z. B. Inventur, Lieferung kommt später, Chef ab 14 Uhr weg …' }, cur);
+  return modal({
+    title: 'Tagesinfo · ' + D.fmt(iso, { long: true }),
+    body: h('div.stack', field('Kurze Info zu diesem Tag (für alle sichtbar)', ta, `höchstens ${NOTE_MAX} Zeichen · Strg+Enter speichert`)),
+    actions: [
+      ...(cur ? [{ label: 'Löschen', kind: 'danger', onClick: () => saveDayNote(store, iso, '') }] : []),
+      { label: 'Abbrechen', kind: 'ghost' },
+      { label: 'Speichern', kind: 'primary', onClick: () => { if (ta.value.trim() !== cur) saveDayNote(store, iso, ta.value); } },
+    ],
+  });
+}
+
+/** Tagesinfo bearbeiten – nutzt den gemeinsamen Editor, wenn vorhanden */
+export function editDayNote(ctx, iso, anchor) {
+  const state = ctx.store?.get?.() || ctx.state;
+  return (C.editDayNote || localDayNoteEditor)(state, ctx.store, iso, anchor);
 }
 
 // ---------- Ansicht ----------
@@ -247,6 +304,7 @@ function toolbar(env, step) {
       }, v.label))),
       h('button.btn.btn-small.btn-primary', { onclick: () => openEventDialog(ctx, null, { date: d }) }, '+ Termin'),
       h('button.btn.btn-small', { onclick: () => openAbsenceDialog(ctx, { from: d, staffId: env.p }) }, '+ Abwesenheit'),
+      h('button.btn.btn-small', { title: `Kurze Info zum ${D.fmt(d)} (gewähltes Datum)`, onclick: (e) => editDayNote(ctx, d, e.currentTarget) }, '+ Tagesinfo'),
       h('button.btn.btn-small', { title: 'Termine, Notdienste und Feiertage für Outlook / Handy', onclick: () => openIcsDialog(ctx, D.ymd(d).y) }, '⤓ iCal')));
 }
 
@@ -293,8 +351,15 @@ function itemNode(env, it, iso, { compact = true } = {}) {
     }, it.time ? h('b.cal-time', it.time) : null, isPrivateEv(ev) ? '🔒 ' : '', (ev.repeat && ev.repeat !== 'none') ? '↻ ' : '', it.label);
   }
   if (it.kind === 'abs') {
-    return h('span.cal-chip.cal-abs' + (it.request ? '.is-request' : ''), { style: codeStyle(it.def), title: `${it.staff.name}: ${it.def?.label || it.code}${it.request ? ' (noch nicht genehmigt)' : ''}` },
-      h('b', shortName(it.staff)), ' ', compact ? (it.def?.label || it.code) : (it.def?.label || it.code));
+    return h('span.cal-chip.cal-abs' + (it.request ? '.is-request' : ''), { style: codeStyle(it.def), title: `${it.staff.name}: ${it.def?.label || it.code}${it.request ? ' (noch nicht genehmigt)' : ''}${it.mark ? ' · Markierung: ' + (it.mark.label || '') : ''}` },
+      it.mark ? markDot(it.mark, it.staff.name) : null, h('b', shortName(it.staff)), ' ', compact ? (it.def?.label || it.code) : (it.def?.label || it.code));
+  }
+  if (it.kind === 'mark') {
+    return h('span.cal-markpill', { title: `${it.staff.name}: ${it.mark.label || 'Markierung'}` }, markDot(it.mark, it.staff.name), shortName(it.staff));
+  }
+  if (it.kind === 'note') {
+    return h('button.cal-note', { type: 'button', title: 'Tagesinfo: ' + it.label + ' (Klick zum Bearbeiten)',
+      onclick: (e) => { e.stopPropagation(); editDayNote(ctx, iso, e.currentTarget); } }, h('span.cal-note-ic', { 'aria-hidden': 'true' }, '📝'), h('span.cal-note-tx', it.label));
   }
   if (it.kind === 'duty') {
     const style = it.apo?.color ? { borderLeftColor: it.apo.color } : null;
@@ -360,7 +425,9 @@ function monthCell(env, iso, inMonth, today) {
   const info = E.dayInfo(state, iso);
   const items = collect(state, iso, ph, F, env.p);
   const hol = items.filter((x) => x.kind === 'hol');
-  const rest = items.filter((x) => x.kind !== 'hol' && x.kind !== 'school');
+  const note = items.find((x) => x.kind === 'note');
+  const markItems = items.filter((x) => x.kind === 'mark');
+  const rest = items.filter((x) => !['hol', 'school', 'note', 'mark'].includes(x.kind));
   const cls = ['cal-day'];
   if (!inMonth) cls.push('is-out');
   if (iso === today) cls.push('is-today');
@@ -372,7 +439,8 @@ function monthCell(env, iso, inMonth, today) {
   const shown = rest.slice(0, MAX_ITEMS);
   const more = rest.length - shown.length;
   const { d } = D.ymd(iso);
-  const label = `${D.fmt(iso, { long: true })}${hol.length ? ', ' + hol.map((x) => x.label).join(', ') : ''}${rest.length ? `, ${rest.length} Einträge` : ''}`;
+  const label = `${D.fmt(iso, { long: true })}${hol.length ? ', ' + hol.map((x) => x.label).join(', ') : ''}${note ? ', Tagesinfo: ' + note.label : ''}${rest.length ? `, ${rest.length} Einträge` : ''}${markItems.length ? `, ${markItems.length} Markierungen` : ''}`;
+  if (note) cls.push('has-note');
   return h('div.' + cls.join('.'), {
     role: 'gridcell', tabindex: '0', 'aria-label': label,
     onclick: () => openDay(env.ctx, iso),
@@ -384,7 +452,9 @@ function monthCell(env, iso, inMonth, today) {
       hol.length ? h('span.cal-holname.' + (hol.some((x) => x.sub === 'gesetzlich') ? 'is-legal' : 'is-custom'), { title: hol.map((x) => x.label).join(', ') }, hol.map((x) => x.label).join(' · ')) : null,
       F.school && info.school && (iso === info.school.start || D.ymd(iso).d === 1 || D.weekday(iso) === 0)
         ? h('span.cal-schooltag', { title: info.school.name || 'Schulferien' }, 'Ferien') : null),
+    note ? itemNode(env, note, iso) : null,
     F.shift ? shiftLine(env, iso, s) : null,
+    markItems.length ? h('div.cal-marks', markItems.map((it) => itemNode(env, it, iso))) : null,
     h('div.cal-items', shown.map((it) => itemNode(env, it, iso))),
     more > 0 ? h('button.cal-more', { type: 'button', onclick: (e) => { e.stopPropagation(); openDay(env.ctx, iso); } }, `+${more} weitere`) : null);
 }
@@ -412,8 +482,16 @@ function weekView(env) {
   // Ganztägig
   grid.append(h('div.cal-wlabel', 'Ganztägig'));
   for (const iso of days) {
-    const items = collect(state, iso, ph, F, p).filter((x) => x.kind !== 'event' || !x.time);
-    grid.append(h('div.cal-wcell.cal-wallday' + (D.weekday(iso) === 6 ? '.is-sun' : ''), items.map((it) => itemNode(env, it, iso))));
+    const s = E.staffingDay(state, iso, ph);
+    const presentIds = F.shift && !s.closed ? new Set([...s.present.vm, ...s.present.nm].map((x) => x.id)) : new Set();
+    const items = collect(state, iso, ph, F, p).filter((x) => (x.kind !== 'event' || !x.time) && !(x.kind === 'mark' && presentIds.has(x.staff.id)));
+    const note = items.find((x) => x.kind === 'note');
+    const marks = items.filter((x) => x.kind === 'mark');
+    const rest = items.filter((x) => x.kind !== 'note' && x.kind !== 'mark');
+    grid.append(h('div.cal-wcell.cal-wallday' + (D.weekday(iso) === 6 ? '.is-sun' : ''),
+      note ? itemNode(env, note, iso) : null,
+      marks.length ? h('div.cal-marks', marks.map((it) => itemNode(env, it, iso))) : null,
+      rest.map((it) => itemNode(env, it, iso))));
   }
 
   // Vormittag / Nachmittag
@@ -439,8 +517,9 @@ function weekView(env) {
         const list = s.present[half].slice().sort((a, b) => (roleOrder.get(a.roleId) ?? 99) - (roleOrder.get(b.roleId) ?? 99));
         cell.append(h('div.cal-people', list.map((st) => {
           const role = E.getRole(state, st.roleId);
-          return h('span.cal-person' + (p === st.id ? '.is-me' : ''), { title: `${st.name} – ${role?.name || ''}`, style: { borderLeftColor: role?.color || 'var(--border-strong)' } },
-            shortName(st), h('small', role?.short || ''));
+          const mk = F.mark ? E.markFor(state, st.id, iso) : null;
+          return h('span.cal-person' + (p === st.id ? '.is-me' : ''), { title: `${st.name} – ${role?.name || ''}${mk ? ' · Markierung: ' + (mk.label || '') : ''}`, style: { borderLeftColor: role?.color || 'var(--border-strong)' } },
+            mk ? markDot(mk, st.name) : null, shortName(st), h('small', role?.short || ''));
         })));
         if (!list.length && mT.status === 'none') cell.append(h('span.muted', '–'));
       }
@@ -467,7 +546,7 @@ function weekView(env) {
 
 // ---------- Jahr ----------
 function yearView(env) {
-  const { ctx, state, d, ph } = env;
+  const { ctx, state, d, ph, F } = env;
   const y = D.ymd(d).y;
   const today = D.today();
   const count = { under: 0, relaxed: 0, ok: 0, over: 0, closed: 0 };
@@ -491,10 +570,12 @@ function yearView(env) {
       if (info.school) cls.push('is-school');
       if (info.duties.length) cls.push('is-duty');
       if (info.events.length || info.birthdays.length) cls.push('has-ev');
-      const tip = [D.fmt(iso, { weekday: true }), E.STATUS_LABEL[s.status], ...info.holidays.map((x) => x.name), info.school ? 'Ferien: ' + (info.school.name || '') : '',
+      const hasNote = F.note && !!info.note;
+      if (hasNote) cls.push('has-note');
+      const tip = [D.fmt(iso, { weekday: true }), E.STATUS_LABEL[s.status], hasNote ? '📝 ' + info.note : '', ...info.holidays.map((x) => x.name), info.school ? 'Ferien: ' + (info.school.name || '') : '',
         info.duties.length ? 'Notdienst' : '', ...info.birthdays.map((b) => '🎂 ' + b.name), ...info.events.map((e) => (e.time ? e.time + ' ' : '') + e.title)].filter(Boolean).join('\n');
       cells.push(h('button.' + cls.join('.'), { type: 'button', title: tip, 'aria-label': tip.replace(/\n/g, ', '),
-        onclick: () => ctx.setParams({ view: 'month', d: iso }) }, String(D.ymd(iso).d)));
+        onclick: () => ctx.setParams({ view: 'month', d: iso }) }, String(D.ymd(iso).d), hasNote ? h('i.cal-ynote', { 'aria-hidden': 'true' }) : null));
     }
     wrap.append(h('section.cal-ymonth' + (today.slice(0, 7) === first.slice(0, 7) ? '.is-current' : ''),
       h('button.cal-ytitle', { type: 'button', onclick: () => ctx.setParams({ view: 'month', d: first }) },
@@ -513,7 +594,8 @@ function yearView(env) {
       h('span', h('i.cal-ycell.is-custom.y-none', '1'), ' Brauchtum'),
       h('span', h('i.cal-ycell.is-school.y-none', '1'), ' Schulferien'),
       h('span', h('i.cal-ycell.is-duty.y-none', '1'), ' Notdienst'),
-      h('span', h('i.cal-ycell.has-ev.y-none', '1'), ' Termin/Geburtstag')));
+      h('span', h('i.cal-ycell.has-ev.y-none', '1'), ' Termin/Geburtstag'),
+      h('span', h('i.cal-ycell.y-none', '1', h('i.cal-ynote')), ' Tagesinfo')));
 }
 
 // ---------- Liste ----------
@@ -549,6 +631,12 @@ function agendaView(env) {
           h('i.cal-sw.sw-' + catOf(ev)),
           h('span.cal-atitle', isPrivateEv(ev) ? '🔒 ' : '', ev.title || '(ohne Titel)', ev.repeat && ev.repeat !== 'none' ? h('small', ' ↻ ' + REPEATS.find((r) => r.value === ev.repeat)?.label) : null),
           h('span.cal-asub', [CATEGORIES.find((c) => c.id === catOf(ev))?.label, E.getStaff(state, ev.staffId)?.name, ev.note].filter(Boolean).join(' · '))));
+      } else if (it.kind === 'note') {
+        rows.push(h('button.cal-arow.k-note', { type: 'button', title: 'Tagesinfo bearbeiten', onclick: (e) => editDayNote(ctx, iso, e.currentTarget) },
+          h('span.cal-atime', 'Tagesinfo'), h('span.cal-aicon', '📝'), h('span.cal-atitle.cal-anote', it.label), h('span.cal-asub', 'Klick zum Bearbeiten')));
+      } else if (it.kind === 'mark') {
+        rows.push(h('div.cal-arow.k-mark', h('span.cal-atime', 'Markierung'), h('span.cal-aicon', markDot(it.mark, it.staff.name)),
+          h('span.cal-atitle', it.staff.name), h('span.cal-asub', it.mark.label || '')));
       } else {
         const icon = { hol: it.sub === 'gesetzlich' ? '🎌' : '🎭', school: '🎒', duty: '🌙', bday: '🎂' }[it.kind] || '•';
         const sub = it.kind === 'hol' ? (it.sub === 'gesetzlich' ? 'gesetzlicher Feiertag' : 'Brauchtum') : it.kind === 'school' ? `Schulferien bis ${D.fmt(it.school.end || it.school.start)}`
@@ -587,9 +675,12 @@ export function openDay(ctx, iso) {
       const evs = items.filter((x) => x.kind === 'event');
       const absItems = items.filter((x) => x.kind === 'abs');
       const other = items.filter((x) => x.kind === 'duty' || x.kind === 'bday');
+      const marks = marksOn(state, iso, ctx.pharmacyId);
       return h('div.cal-daymodal',
         h('div.cal-daymodal-left', dayDetails(state, iso, ctx.pharmacyId)),
         h('div.cal-daymodal-right',
+          dayNoteSection(ctx, state, iso),
+          marks.length ? [h('h3', 'Markierungen'), h('ul.cal-dlist.cal-dmarks', marks.map((x) => h('li', markDot(x.mark, x.staff.name), ' ', h('b', x.staff.name), ' – ', x.mark.label || 'Markierung')))] : null,
           h('h3', 'Termine'),
           evs.length ? h('ul.cal-dlist', evs.map((it) => h('li',
             h('button.cal-dl-btn', { type: 'button', onclick: () => later(() => openEventDialog(ctx, it.ev, { date: iso })) },
@@ -605,6 +696,22 @@ export function openDay(ctx, iso) {
     },
     actions: [{ label: 'Schließen', kind: 'ghost' }],
   });
+}
+
+/** Abschnitt „Tagesinfo“ im Tagesdetail: direkt bearbeiten */
+function dayNoteSection(ctx, state, iso) {
+  let saved = state.dayNotes?.[iso] || '';
+  const ta = h('textarea.input.cal-notearea', { rows: 2, maxlength: String(NOTE_MAX), 'aria-label': 'Tagesinfo',
+    placeholder: 'Kurze Info zu diesem Tag, z. B. „Inventur“ oder „Lieferung erst 14 Uhr“ …' }, saved);
+  const saveBtn = h('button.btn.btn-small.btn-primary', { type: 'button' }, 'Speichern');
+  const delBtn = h('button.btn.btn-small.btn-ghost', { type: 'button' }, 'Löschen');
+  const sync = () => { saveBtn.disabled = ta.value.trim() === saved; delBtn.disabled = !saved && !ta.value; };
+  ta.addEventListener('input', sync);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); saveBtn.click(); } });
+  saveBtn.onclick = () => { saveDayNote(ctx.store, iso, ta.value); saved = ta.value.trim().slice(0, NOTE_MAX); ta.value = saved; sync(); };
+  delBtn.onclick = () => { if (saved) saveDayNote(ctx.store, iso, ''); saved = ''; ta.value = ''; sync(); };
+  sync();
+  return h('div.cal-dnote', h('h3', '📝 Tagesinfo'), ta, h('div.cal-dnote-actions', saveBtn, delBtn, h('small.muted', 'für alle sichtbar · Strg+Enter speichert')));
 }
 
 // ---------- Termin-Dialog ----------
@@ -798,7 +905,7 @@ function addMinutes(iso, time, minutes) {
 
 /** Baut eine .ics-Datei (RFC 5545) für ein Jahr */
 export function buildIcs(state, year, opt = {}) {
-  const o = { events: true, privateEvents: true, duties: true, holidays: true, birthdays: false, school: false, ...opt };
+  const o = { events: true, privateEvents: true, duties: true, holidays: true, birthdays: false, school: false, dayNotes: false, ...opt };
   const y0 = `${year}-01-01`, y1 = `${year}-12-31`;
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Luisen-Apotheke//Chef-Kalender//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
@@ -878,6 +985,12 @@ export function buildIcs(state, year, opt = {}) {
       vevent(`sf-${f.id || f.start}`, 'Schulferien' + (f.name ? ': ' + f.name : ''), ...allDay(f.start, f.end || f.start), ['TRANSP:TRANSPARENT', 'CATEGORIES:Schulferien']);
     }
   }
+  if (o.dayNotes) {
+    for (const [iso, text] of Object.entries(state.dayNotes || {})) {
+      if (!text || iso < y0 || iso > y1) continue;
+      vevent(`tn-${iso}`, '📝 ' + String(text).split(/\r?\n/)[0], ...allDay(iso), ['TRANSP:TRANSPARENT', 'CATEGORIES:Tagesinfo', `DESCRIPTION:${icsEsc(text)}`]);
+    }
+  }
   L.push('END:VCALENDAR');
   return { text: L.map(icsFold).join('\r\n') + '\r\n', count: n };
 }
@@ -887,6 +1000,7 @@ export function openIcsDialog(ctx, year) {
   const opts = [
     ['events', 'Termine', true], ['privateEvents', 'inklusive private Termine', true], ['duties', 'Notdienste', true],
     ['holidays', 'Feiertage & Brauchtumstage', true], ['birthdays', 'Geburtstage', false], ['school', 'Schulferien', false],
+    ['dayNotes', 'Tagesinfos (als ganztägige Einträge)', false],
   ].map(([k, l, v]) => ({ k, ...checkbox(l, v, { name: k }) }));
   const years = [year - 1, year, year + 1];
   const body = h('div.stack',

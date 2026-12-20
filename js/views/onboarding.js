@@ -50,9 +50,10 @@ export default {
       if (!file) return;
       ui.error = '';
       try {
-        const state = store.parseImport(await file.text());
+        const state = await (store.parseImportAsync || store.parseImport)(await file.text());
         finish(state, 'Sicherung geladen – ' + state.staff.length + ' Mitarbeiter.');
       } catch (e) {
+        if (e && e.name === 'AbortError') return;
         ui.error = 'Diese Datei ist keine gültige Chef-Kalender-Sicherung. ' + (e.message || '');
         paint();
       }

@@ -73,6 +73,36 @@ export const DEFAULT_DUTY_TYPES = [
   { id: 'so_komplett', label: 'So komplett', days: [6], hours: 19 },
 ];
 
+/** 6 Markierungsfarben (Person + Tag). id bleibt fest, Farbe/Bezeichnung änderbar. */
+export const DEFAULT_MARK_COLORS = [
+  { id: 'm1', color: '#ef4444', label: 'Wichtig' },
+  { id: 'm2', color: '#f59e0b', label: 'Achtung' },
+  { id: 'm3', color: '#eab308', label: 'Hinweis' },
+  { id: 'm4', color: '#22c55e', label: 'Erledigt' },
+  { id: 'm5', color: '#3b82f6', label: 'Info' },
+  { id: 'm6', color: '#a855f7', label: 'Sonstiges' },
+];
+
+/** Farbvorlagen für das Programm */
+export const THEME_PRESETS = {
+  navy: { label: 'Navy & Gold (Luisen-Apotheke)', primary: '#1b2a4a', accent: '#c9a227' },
+  gruen: { label: 'Apothekengrün', primary: '#14532d', accent: '#e11d48' },
+  petrol: { label: 'Petrol', primary: '#0f4c5c', accent: '#f4a259' },
+  bordeaux: { label: 'Bordeaux', primary: '#5b1a2e', accent: '#d4a373' },
+  grau: { label: 'Schiefergrau', primary: '#334155', accent: '#0ea5e9' },
+  violett: { label: 'Violett', primary: '#3b1f6b', accent: '#f472b6' },
+};
+
+/** Kalenderfarben, die in den Einstellungen änderbar sind (CSS-Variable → Bezeichnung) */
+export const CALENDAR_COLOR_VARS = [
+  ['--c-holiday', 'Feiertag'], ['--c-custom', 'Brauchtumstag'], ['--c-event', 'Termin'], ['--c-birthday', 'Geburtstag'],
+  ['--c-school', 'Schulferien'], ['--c-duty', 'Notdienst'], ['--c-sunday', 'Sonntag'], ['--c-today', 'Heute'], ['--c-week', 'Aktuelle Woche'],
+  ['--c-over-hours', 'Überstunden'], ['--c-minus-hours', 'Minusstunden'], ['--c-daynote', 'Tagesinfo'],
+];
+export const STATUS_COLOR_VARS = [
+  ['--st-under', 'Unterbesetzt (rot)'], ['--st-relaxed', 'Ferien erlaubt (orange)'], ['--st-ok', 'Genau besetzt (gelb)'], ['--st-over', 'Puffer (grün)'],
+];
+
 export const DEFAULT_PHARMACY = { id: 'ph_main', name: 'Luisen-Apotheke', short: 'LA', color: '#1b2a4a', active: true };
 
 /** Leerer Wochenplan: pro Wochentag eine Regel {code, every, anchor} */
@@ -135,6 +165,12 @@ export function emptyState() {
       cashScale: { 200: 1.1, 100: 1.0, 50: 0.941, 20: 0.864, 10: 0.76, 5: 0.717 }, // Gramm je Schein (Excel H113:H117, neue Serie)
       coinScale: { 200: 8.5, 100: 7.5, 50: 7.8, 20: 5.74, 10: 4.1, 5: 3.92, 2: 3.06, 1: 2.3 }, // Gramm je Münze in Cent (2 €, 1 €, 50 ct …)
       lastBackupAt: null,
+      // 6 Markierungsfarben für Person+Tag (entries[..].mark = id). Bezeichnungen frei wählbar.
+      markColors: DEFAULT_MARK_COLORS.map((m) => ({ ...m })),
+      // Darstellung: Programmfarben und Kalenderfarben (leer = Standard aus css/app.css)
+      appearance: { preset: 'navy', primary: '', accent: '', fontScale: 1, density: 'normal', calendarColors: {}, statusColors: {} },
+      // Sicherheit (nur Einstellungen, niemals Passwörter!)
+      security: { autoLockMinutes: 15, lockOnStart: true },
     },
     pharmacies: [{ ...DEFAULT_PHARMACY }],
     roles: DEFAULT_ROLES.map((r) => ({ ...r })),
@@ -144,8 +180,10 @@ export function emptyState() {
     // Ausnahmen der Soll-Besetzung für einzelne Tage: {iso: {pharmacyId: {metric: wert|null}}}
     targetOverrides: {},
     staff: [],
-    // Kalendereinträge: entries[staffId][iso] = {code?, hours?, note?, pharmacyId?}
+    // Kalendereinträge: entries[staffId][iso] = {code?, hours?, note?, pharmacyId?, mark?}  (mark = id aus settings.markColors)
     entries: {},
+    // Tagesinfo (kurze Notiz zu einem Tag, für alle sichtbar): dayNotes[iso] = 'Text'
+    dayNotes: {},
     // Überstunden-Sondereintragungen: [{id, staffId, date, hours, note}]
     overtimeExtra: [],
     // Notdienste: [{id, date, pharmacyId, typeId, apoId, ptaId, driverId, note}]
@@ -181,6 +219,10 @@ export function migrate(s) {
   out.entries = out.entries || {};
   out.targetOverrides = out.targetOverrides || {};
   out.monthNotes = out.monthNotes || {};
+  out.dayNotes = out.dayNotes || {};
+  out.settings.appearance = { ...base.settings.appearance, ...(out.settings.appearance || {}) };
+  out.settings.security = { ...base.settings.security, ...(out.settings.security || {}) };
+  if (!Array.isArray(out.settings.markColors) || out.settings.markColors.length !== 6) out.settings.markColors = base.settings.markColors;
   out.staff = out.staff.map((st) => {
     const d = newStaff();
     return { ...d, ...st, vacation: { ...d.vacation, ...(st.vacation || {}) }, schedules: st.schedules?.length ? st.schedules : d.schedules };

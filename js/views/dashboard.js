@@ -4,7 +4,7 @@ import { h, toast, confirmDialog, num, signed } from '../ui/dom.js';
 import { statusBadge } from '../ui/common.js';
 import * as E from '../core/engine.js';
 import * as D from '../core/dates.js';
-import { absenceRuns, openEventDialog, openAbsenceDialog, openDay } from './calendar.js';
+import { absenceRuns, openEventDialog, openAbsenceDialog, openDay, editDayNote, marksOn, markDot } from './calendar.js';
 
 const HORIZON_DAYS = 56; // Warnungen: nächste 8 Wochen
 const UPCOMING_DAYS = 14;
@@ -49,6 +49,8 @@ function header(ctx, today) {
     ctx.state.staff.length ? h('div.dash-quick',
       h('button.btn.btn-primary', { onclick: () => openEventDialog(ctx, null, { date: today, category: 'privat' }) }, '+ Termin'),
       h('button.btn', { onclick: () => openAbsenceDialog(ctx, { from: today, staffId: '' }) }, '+ Abwesenheit'),
+      h('button.btn', { title: 'Kurze Info zum heutigen Tag (für alle sichtbar)', onclick: (e) => editDayNote(ctx, today, e.currentTarget) },
+        ctx.state.dayNotes?.[today] ? '📝 Tagesinfo heute' : '+ Tagesinfo heute'),
       h('a.btn', { href: '#/planer?m=' + today.slice(0, 7) }, '📅 Planer'),
       h('a.btn', { href: '#/kalender?view=week&d=' + today }, '📆 Diese Woche')) : null);
 }
@@ -100,7 +102,12 @@ function dayCard(ctx, iso, label) {
   const info = E.dayInfo(state, iso);
   const today = D.today();
   const realLabel = label === 'Morgen' && iso !== D.addDays(today, 1) ? `${D.WEEKDAYS_LONG[D.weekday(iso)]} (nächster Öffnungstag)` : label;
-  const names = (list) => list.length ? list.map((st) => h('span.dash-name', { title: st.name }, shortName(st))) : h('span.muted', 'niemand');
+  const marks = marksOn(state, iso, ctx.pharmacyId);
+  const markOf = new Map(marks.map((x) => [x.staff.id, x.mark]));
+  const names = (list) => list.length ? list.map((st) => {
+    const mk = markOf.get(st.id);
+    return h('span.dash-name', { title: st.name + (mk ? ' · Markierung: ' + (mk.label || '') : '') }, mk ? markDot(mk, st.name) : null, shortName(st));
+  }) : h('span.muted', 'niemand');
   const headStatus = s.closed ? h('span.status-badge.status-closed', 'geschlossen') : statusBadge(s.status, STATUS_SHORT[s.status]);
   let body;
   if (s.closed) {
@@ -114,7 +121,7 @@ function dayCard(ctx, iso, label) {
         h('div', h('strong', 'Da vormittags: '), names(s.present.vm)),
         h('div', h('strong', 'Da nachmittags: '), names(s.present.nm)),
         s.absent.length ? h('div', h('strong', 'Fehlt: '), s.absent.map((a) => h('span.dash-absent', { style: { background: a.status.codeDef?.color, color: a.status.codeDef?.text || '#000' }, title: a.status.codeDef?.label },
-          shortName(a.staff), ' · ', a.status.codeDef?.label || a.status.code))) : h('div.muted', 'Niemand fehlt.'),
+          markOf.get(a.staff.id) ? markDot(markOf.get(a.staff.id), a.staff.name) : null, shortName(a.staff), ' · ', a.status.codeDef?.label || a.status.code))) : h('div.muted', 'Niemand fehlt.'),
         s.requests.length ? h('div', h('strong', 'Offene Anfragen: '), s.requests.map((a) => shortName(a.staff)).join(', ')) : null),
       s.riskIfApproved ? h('p.warn', '⚠ Knapp, wenn die offenen Urlaubsanfragen genehmigt werden.') : null);
   }
@@ -125,13 +132,20 @@ function dayCard(ctx, iso, label) {
     ...info.birthdays.map((b) => h('span.tag.tag-birthday', '🎂 ' + b.name + (b.age ? ` (${b.age})` : ''))),
     ...info.events.map((e) => h('span.tag.tag-event', (e.time ? e.time + ' ' : '') + e.title)),
   ].filter(Boolean);
+  const noteBox = info.note ? h('button.dash-daynote', { type: 'button', title: 'Tagesinfo bearbeiten', onclick: (e) => editDayNote(ctx, iso, e.currentTarget) },
+    h('span.dash-daynote-ic', { 'aria-hidden': 'true' }, '📝'), h('span.dash-daynote-tx', info.note), h('span.dash-daynote-edit', { 'aria-hidden': 'true' }, '✎')) : null;
+  const markLine = marks.length ? h('div.dash-marks', h('strong', 'Markiert: '),
+    marks.map((x) => h('span.dash-markpill', { title: `${x.staff.name}: ${x.mark.label || 'Markierung'}` }, markDot(x.mark, x.staff.name), shortName(x.staff), h('small', x.mark.label || '')))) : null;
   return h('section.card.dash-day.dash-day-' + (s.closed ? 'closed' : s.status),
     h('div.card-head',
       h('div', h('h2', realLabel), h('div.muted.dash-sub', D.fmt(iso, { long: true }))),
       headStatus),
+    noteBox,
     body,
+    markLine,
     extras.length ? h('div.dash-extras', extras) : null,
     h('div.dash-day-foot', h('button.btn.btn-small.btn-ghost', { onclick: () => openDay(ctx, iso) }, 'Details …'),
+      info.note ? null : h('button.btn.btn-small.btn-ghost', { title: 'Kurze Info zu diesem Tag', onclick: (e) => editDayNote(ctx, iso, e.currentTarget) }, '+ Tagesinfo'),
       h('a.btn.btn-small.btn-ghost', { href: '#/planer?m=' + iso.slice(0, 7) }, 'Im Planer →')));
 }
 
@@ -269,9 +283,13 @@ function upcomingCard(ctx, today) {
     if (f.start && f.start >= today && f.start <= to) items.push({ iso: f.start, type: 'school', title: 'Ferienbeginn: ' + (f.name || 'Schulferien'), item: f });
     if (f.end && f.end >= today && f.end <= to) items.push({ iso: f.end, type: 'schoolEnd', title: 'Letzter Ferientag: ' + (f.name || 'Schulferien'), item: f });
   }
-  const order = { holiday: 0, school: 1, schoolEnd: 1, duty: 2, birthday: 3, event: 4 };
+  for (const iso of D.range(today, to)) {
+    const t = state.dayNotes?.[iso];
+    if (t) items.push({ iso, type: 'note', title: t, item: null });
+  }
+  const order = { note: -1, holiday: 0, school: 1, schoolEnd: 1, duty: 2, birthday: 3, event: 4 };
   items.sort((a, b) => a.iso.localeCompare(b.iso) || order[a.type] - order[b.type] || String(a.item?.time || '').localeCompare(String(b.item?.time || '')));
-  const icon = { holiday: '🎌', school: '🎒', schoolEnd: '🎒', duty: '🌙', birthday: '🎂', event: '📌' };
+  const icon = { holiday: '🎌', school: '🎒', schoolEnd: '🎒', duty: '🌙', birthday: '🎂', event: '📌', note: '📝' };
   const rows = items.map((x) => {
     let sub = '';
     if (x.type === 'birthday') sub = x.item.wishes ? '💐 Wunsch: ' + x.item.wishes : (x.item.kind === 'personal' ? 'Mitarbeiter' : x.item.note || '');
@@ -281,12 +299,14 @@ function upcomingCard(ctx, today) {
     }
     if (x.type === 'event') sub = [x.item.time ? x.item.time + (x.item.endTime ? '–' + x.item.endTime : '') + ' Uhr' : '', x.item.note].filter(Boolean).join(' · ');
     if (x.type === 'holiday') sub = x.item.kind === 'gesetzlich' ? 'gesetzlicher Feiertag' : 'Brauchtum';
+    if (x.type === 'note') sub = 'Tagesinfo';
     const rel = x.iso === today ? 'heute' : x.iso === D.addDays(today, 1) ? 'morgen' : `in ${D.diffDays(today, x.iso)} Tagen`;
     const content = [h('span.dash-uicon', icon[x.type]),
       h('span.dash-udate', D.WEEKDAYS_SHORT[D.weekday(x.iso)] + ' ' + D.fmt(x.iso, { short: true }), h('small', rel)),
       h('span.dash-ubody', h('strong', (x.item?.private ? '🔒 ' : '') + x.title), sub ? h('small', sub) : null)];
     return h('li.dash-u-' + x.type + (x.type === 'birthday' && x.item.wishes ? '.has-wish' : ''),
       x.type === 'event' ? h('button.dash-urow', { type: 'button', onclick: () => openEventDialog(ctx, x.item, { date: x.iso }) }, content)
+        : x.type === 'note' ? h('button.dash-urow', { type: 'button', title: 'Tagesinfo bearbeiten', onclick: (e) => editDayNote(ctx, x.iso, e.currentTarget) }, content)
         : h('a.dash-urow', { href: '#/kalender?view=month&d=' + x.iso }, content));
   });
   return h('section.card.dash-upcoming',

@@ -51,3 +51,13 @@ Achtung: Wenn du in Edge „Browserdaten löschen → Cookies und Websitedaten�
 
 ## 6. Auf einem anderen PC weiterarbeiten
 Auf PC 1 exportieren (oder die Sicherungsdatei nutzen), auf PC 2 die App öffnen und unter Einstellungen → Daten importieren bzw. die Sicherungsdatei öffnen.
+
+## 7. Tagesinfo, Markierungen, Einstellungen, Passwort
+
+- **Tagesinfo:** Im Planer in der Zeile „Info“ auf den Tag klicken (oder im Kalender den Tag öffnen) → kurzen Text eingeben, Strg+Enter speichert. Tage mit Info sind gelb.
+- **Markierung Person + Tag:** Feld im Planer anklicken → Zeile „Markieren“ → eine der 6 Farben. Schneller: Feld(er) auswählen und Umschalt+1 … Umschalt+6, Umschalt+0 entfernt. Im Malmodus gibt es die Farben ebenfalls. Namen und Farben der 6 Markierungen: Einstellungen → Markierungsfarben.
+- **Einstellungen:** Kachel-Übersicht mit Suchfeld. Programmfarben (6 Vorlagen oder eigene Farben), Schriftgröße, kompakte Ansicht, alle Kalender- und Ampelfarben, Kürzel, Feiertage, Daten & Sicherung.
+- **Passwort:** Einstellungen → Passwort & Sicherheit → Schutz einschalten. Alle Daten werden dann im Browser mit AES-256 verschlüsselt. Optional ein zweites **Ansichts-Passwort** (nur lesen).
+  - Der **Wiederherstellungscode** wird nur einmal angezeigt: ausdrucken und sicher (z. B. im Tresor) aufbewahren. **Ohne Passwort und ohne Code sind die Daten unwiederbringlich verloren.**
+  - Automatische Sperre nach 5–60 Minuten ohne Eingabe; 🔒 oben rechts sperrt sofort.
+  - Sicherungen können verschlüsselt (empfohlen) oder unverschlüsselt exportiert werden. Ausdrucke/PDFs sind nicht geschützt.

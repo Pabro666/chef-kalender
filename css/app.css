@@ -46,6 +46,7 @@
   --c-week: #ffff99;
   --c-over-hours: #bbe7bd;
   --c-minus-hours: #ffc7ce;
+  --c-daynote: #fde68a;
 
   --radius: 10px;
   --radius-s: 6px;
@@ -150,7 +151,10 @@ kbd { font: 12px var(--mono); background: var(--surface-2); border: 1px solid va
 .sidebar a.active .nav-icon { filter: none; }
 .nav-icon { width: 22px; text-align: center; font-size: 17px; }
 .backup-reminder { display: block !important; margin: 16px 4px 0; padding: 10px; border-radius: 8px; background: var(--gold-soft); color: #5c4500 !important; font-size: 12.5px; }
-.main { padding: 18px 22px 40px; min-width: 0; outline: none; }
+.main { padding: 18px 22px 40px; min-width: 0; outline: none; zoom: var(--ui-scale, 1); }
+[data-density="compact"] .main { padding: 10px 12px 30px; }
+[data-density="compact"] .card { padding: 10px; }
+[data-density="compact"] .table th, [data-density="compact"] .table td { padding: 5px 8px; }
 
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
@@ -162,6 +166,15 @@ kbd { font: 12px var(--mono); background: var(--surface-2); border: 1px solid va
   .save-state { display: none; }
   .main { padding: 12px; }
 }
+@media (max-width: 600px) {
+  .topbar { gap: 4px; padding: 0 6px; max-width: 100vw; overflow: hidden; }
+  .topbar-controls { margin-left: 2px; gap: 4px; min-width: 0; flex-shrink: 1; }
+  .topbar-right { gap: 0; flex-shrink: 0; }
+  .year-switch .icon-btn { display: none; }
+  .pharmacy-switch { max-width: 110px; min-width: 0; }
+  .topbar .icon-btn { padding-left: 6px; padding-right: 6px; }
+}
+body { overflow-x: clip; }
 
 /* ---------- Bausteine ---------- */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; }

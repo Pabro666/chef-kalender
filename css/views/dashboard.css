@@ -125,3 +125,19 @@
 @media (prefers-color-scheme: dark) {
   [data-theme="auto"] .dash-mini, [data-theme="auto"] .dash-wmetrics { color: var(--text); }
 }
+
+/* ---------- Tagesinfo & Markierungen ---------- */
+.dash-daynote { display: flex; align-items: flex-start; gap: 8px; width: 100%; margin: 0 0 10px; padding: 8px 12px; border: 0; border-left: 4px solid color-mix(in srgb, #000 30%, var(--c-daynote)); border-radius: var(--radius-s);
+  background: var(--c-daynote); color: #3d3000; font: 600 14.5px/1.4 var(--font); text-align: left; cursor: pointer; }
+.dash-daynote:hover { filter: brightness(.97); }
+.dash-daynote-ic { flex: none; }
+.dash-daynote-tx { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dash-daynote-edit { flex: none; opacity: .55; font-size: 13px; }
+.dash-daynote:hover .dash-daynote-edit { opacity: 1; }
+.dash-name .cal-mark, .dash-absent .cal-mark { margin-right: 4px; }
+.dash-marks { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13.5px; }
+.dash-markpill { display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px 1px 5px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); font-weight: 600; font-size: 12.5px; }
+.dash-markpill small { font-weight: 500; color: var(--text-2); margin-left: 2px; }
+.dash-u-note .dash-urow { background: color-mix(in srgb, var(--c-daynote) 30%, transparent); }
+.dash-u-note .dash-urow:hover { background: color-mix(in srgb, var(--c-daynote) 50%, transparent); }
+.dash-u-note .dash-ubody strong { white-space: pre-wrap; }
