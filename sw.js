@@ -1,7 +1,7 @@
 // Service Worker des Chef-Kalenders.
 // Scope: nur dieser Ordner (/chef-kalender/). Cache-Namen beginnen mit "chefkalender-",
 // damit nie Caches anderer Apps unter derselben Domain angefasst werden.
-const VERSION = 'chefkalender-v1.2.0';
+const VERSION = 'chefkalender-v1.3.0';
 const CORE = [
   './', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   './css/app.css', './css/print.css',

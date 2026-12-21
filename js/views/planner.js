@@ -1,6 +1,8 @@
 // Planer – Herzstück: Personen-Zeilen × Tage (Monat / Quartal / Jahr) mit Besetzungs-Ampel.
 // Ersetzt das Excel-Hauptraster. Das Raster wird als HTML-Text gebaut (schnell, auch 15 × 366 Zellen)
 // und über wenige delegierte Ereignis-Listener bedient (kein Listener pro Zelle).
+// Routen-Parameter: m=YYYY-MM, mode=month|quarter|year, role=<Rolle>, all=1 (Ausgeschiedene), sv=abs (Ist/Soll),
+// aus=<ausgeblendete Filter, kommagetrennt – gleiche IDs wie im Kalender>, p=<Person>
 import { h, modal, toast, popover, closePopover, esc, num, field, select, checkbox, input } from '../ui/dom.js';
 import { codePicker, dayDetails, codeChip, statusBadge, editDayNote, markColors } from '../ui/common.js';
 import * as E from '../core/engine.js';
@@ -28,6 +30,29 @@ let lastPointer = 'mouse';
 let selCells = []; // markierte td-Elemente
 
 const MODES = [['month', 'Monat'], ['quarter', 'Quartal'], ['year', 'Jahr']];
+// Filter-/Legendenleiste wie im Kalender (gleiche IDs und Farbfelder .sw-*, damit Routen-Parameter `aus=` und
+// Farbanpassungen in den Einstellungen überall gleich wirken). Ausblenden ändert nur die Anzeige, nie die Besetzung.
+const FILTERS = [
+  { id: 'abs', label: 'Abwesenheiten', sw: 'sw-abs', tip: 'Urlaub, Krank, Frei, Schule und Urlaubsanfragen in den Zellen' },
+  { id: 'shift', label: 'Schichten', sw: 'sw-shift', tip: 'Geplante Arbeitszeiten (t, v, n …) in den Zellen' },
+  { id: 'duty', label: 'Notdienste', sw: 'sw-duty', tip: 'Notdienst-Balken in den Zellen und Notdienste in der Zeile „Ereignisse“' },
+  { id: 'hol', label: 'Feiertage', sw: 'sw-hol', tip: 'Feiertage und Brauchtumstage (Spaltenfarbe und Ereignisse)' },
+  { id: 'school', label: 'Ferien', sw: 'sw-school', tip: 'Schulferien (Färbung der Kopfzeilen)' },
+  { id: 'bday', label: 'Geburtstage', sw: 'sw-bday', tip: 'Geburtstage in der Zeile „Ereignisse“' },
+  { id: 'evPriv', label: 'Termine privat', sw: 'sw-privat', tip: 'Private Termine in der Zeile „Ereignisse“' },
+  { id: 'evApo', label: 'Termine Apotheke & Team', sw: 'sw-apotheke', tip: 'Termine der Apotheke und des Teams in der Zeile „Ereignisse“' },
+  { id: 'note', label: 'Tagesinfos', sw: 'sw-note', tip: 'Zeile „Info“ mit den Tagesinfos' },
+  { id: 'mark', label: 'Markierungen', sw: 'sw-mark', tip: 'Farbige Markierungen (Person + Tag)' },
+];
+function readFilters(params) {
+  const off = new Set(String(params.aus || '').split(',').filter(Boolean));
+  return Object.fromEntries(FILTERS.map((f) => [f.id, !off.has(f.id)]));
+}
+const ownerOf = (state) => state.staff.find((s) => s.isOwner) || null;
+const isPrivateEv = (ev) => !!ev.private || ev.category === 'privat';
+/** Abwesenheits-Kürzel (Urlaub, Krank, Frei, Schule, Anfrage …)? */
+const isAbsCode = (def) => !!def && !!(def.absent || def.vacation || def.sick || def.request);
+
 const STAFFING_ROWS = [
   ['vm', 'Vormittag'], ['nm', 'Nachmittag'], ['vPta', 'V-PTA'], ['nPta', 'N-PTA'], ['vApo', 'V-Apo'], ['nApo', 'N-Apo'],
 ];
@@ -117,12 +142,16 @@ export default {
     const includeInactive = ctx.params.all === '1';
     const roleF = ctx.params.role || '';
     const showAbs = ctx.params.sv === 'abs';
+    const F = readFilters(ctx.params);
+    const pf = ctx.params.p || ''; // Personenfilter (Mitarbeiter-ID)
+    const owner = ownerOf(state);
     const first = R.days[0], last = R.days.at(-1);
 
     // Personen im Zeitraum
     let list = E.staffList(state, { pharmacyId: pid, includeInactive, year: R.y })
       .filter((s) => includeInactive || ((!s.startDate || s.startDate <= last) && (!s.endDate || s.endDate >= first)));
     if (roleF) list = list.filter((s) => s.roleId === roleF);
+    if (pf) list = list.filter((s) => s.id === pf);
     const groups = [];
     const roleIdx = new Map(state.roles.map((r, i) => [r.id, i]));
     for (const r of state.roles) {
@@ -137,12 +166,28 @@ export default {
     const today = D.today();
     const wkStart = D.mondayOf(today), wkEnd = D.addDays(wkStart, 5); // Mo–Sa wie in der Excel
     const dutyByDay = new Map();
-    for (const d of state.duties || []) if (d.date >= first && d.date <= last) (dutyByDay.get(d.date) || dutyByDay.set(d.date, []).get(d.date)).push(d);
+    if (F.duty) {
+      for (const d of state.duties || []) {
+        if (d.date < first || d.date > last) continue;
+        if (pf && d.apoId !== pf && d.ptaId !== pf && d.driverId !== pf) continue;
+        (dutyByDay.get(d.date) || dutyByDay.set(d.date, []).get(d.date)).push(d);
+      }
+    }
+    // Termine unter Filter (privat / Apotheke & Team) und Personenfilter – wie im Kalender
+    const evVisible = (ev) => {
+      if (isPrivateEv(ev) ? !F.evPriv : !F.evApo) return false;
+      if (pf) return ev.staffId ? ev.staffId === pf : (!!owner && owner.id === pf); // Termine ohne Person gehören dem Chef
+      return true;
+    };
     const meta = R.days.map((iso) => {
       const wd = D.weekday(iso);
       const info = E.dayInfo(state, iso);
-      const legal = info.holidays.filter((x) => x.kind === 'gesetzlich');
-      const custom = info.holidays.filter((x) => x.kind !== 'gesetzlich');
+      const legal = F.hol ? info.holidays.filter((x) => x.kind === 'gesetzlich') : [];
+      const custom = F.hol ? info.holidays.filter((x) => x.kind !== 'gesetzlich') : [];
+      const events = info.events.filter(evVisible);
+      const birthdays = F.bday ? info.birthdays : [];
+      const school = F.school ? info.school : null;
+      const note = F.note ? info.note : '';
       const duties = dutyByDay.get(iso) || [];
       const dutyStaff = new Set(duties.flatMap((d) => [d.apoId, d.ptaId, d.driverId]).filter(Boolean));
       const sd = E.staffingDay(state, iso, pid);
@@ -154,16 +199,17 @@ export default {
       if (wd === 6) cls += ' su';
       if (wd === 0) cls += ' mo';
       if (iso.endsWith('-01')) cls += ' m1';
-      return { iso, wd, info, legal, custom, duties, dutyStaff, sd, cls };
+      return { iso, wd, info, legal, custom, events, birthdays, school, note, duties, dutyStaff, sd, cls };
     });
 
-    cur = { ctx, R, rows, meta, state, pid, root };
+    cur = { ctx, R, rows, meta, state, pid, root, F };
 
     // ---------- Seitenaufbau ----------
     const view = h('div.planner-view' + (mem.paintOn ? '.painting' : ''));
     view.append(
       buildPrintHead(ctx, R),
       buildToolbar(ctx, R, state, meta),
+      buildFilterBar(ctx, state, F, pf, owner),
       buildPalette(state),
       buildLegend(state),
     );
@@ -173,8 +219,8 @@ export default {
       view.append(h('div.empty-hint', h('p', state.staff.length ? 'Keine Mitarbeiter passen zum Filter.' : 'Noch keine Mitarbeiter angelegt.'),
         h('button.btn.btn-primary', { onclick: () => ctx.nav('personal') }, 'Mitarbeiter verwalten')));
     }
-    wrap.innerHTML = buildTable(state, R, rows, groups, meta, showAbs);
-    view.append(wrap, buildBelow(ctx, R, state));
+    wrap.innerHTML = buildTable(state, R, rows, groups, meta, showAbs, F);
+    view.append(wrap, buildBelow(ctx, R, state, F, evVisible, pf));
     root.append(view);
     cur.wrap = wrap;
     cur.trs = [...wrap.querySelectorAll('tr.srow')];
@@ -206,7 +252,7 @@ export default {
 };
 
 // ---------- Tabelle (als HTML-Text) ----------
-function buildTable(state, R, rows, groups, meta, showAbs) {
+function buildTable(state, R, rows, groups, meta, showAbs, F) {
   const n = meta.length;
   const compact = R.mode !== 'month';
   const dayW = R.mode === 'year' ? 22 : R.mode === 'quarter' ? 26 : 0;
@@ -249,10 +295,10 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
     const items = [];
     for (const x of m.legal) items.push(['ho', 'Feiertag: ' + x.name]);
     for (const x of m.custom) items.push(['cu', x.name]);
-    for (const e of m.info.events) items.push(['ev', 'Termin: ' + (e.time ? e.time + ' ' : '') + e.title]);
-    for (const b of m.info.birthdays) items.push(['bd', '🎂 ' + b.name + (b.age ? ` (${b.age})` : '')]);
+    for (const e of m.events) items.push(['ev', 'Termin: ' + (e.time ? e.time + ' ' : '') + e.title]);
+    for (const b of m.birthdays) items.push(['bd', '🎂 ' + b.name + (b.age ? ` (${b.age})` : '')]);
     for (const d of m.duties) items.push(['du', 'Notdienst: ' + dutyNames(state, d)]);
-    if (m.info.note) items.push(['dn', '📝 ' + m.info.note]);
+    if (m.note) items.push(['dn', '📝 ' + m.note]);
     const max = compact ? 2 : 4;
     const dots = items.filter(([k]) => k !== 'dn');
     const marks = dots.slice(0, max).map(([k]) => `<i class="mk mk-${k}"></i>`).join('') + (dots.length > max ? `<i class="mk-more">+</i>` : '');
@@ -260,15 +306,17 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
     out.push(`<td class="eh${m.cls}" data-i="${i}"${tip ? ` title="${esc(tip)}"` : ''}>${marks}</td>`);
   }
   out.push('<td class="sum s1"></td><td class="sum s2"></td><td class="sum s3"></td></tr>');
-  // Tagesinfo
-  out.push('<tr class="r-dn"><th class="name corner" title="Tagesinfo: kurze Notiz zum Tag – Feld anklicken zum Schreiben">Info</th>');
-  for (let i = 0; i < n; i++) {
-    const m = meta[i];
-    const note = m.info.note;
-    const tip = note ? `📝 Tagesinfo · ${D.fmt(m.iso, { weekday: true })}\n${note}\n(Klicken zum Bearbeiten)` : `Tagesinfo für ${D.fmt(m.iso, { weekday: true })} schreiben (klicken)`;
-    out.push(`<td class="nh${m.cls}${note ? ' hdn' : ''}" data-i="${i}" title="${esc(tip)}">${note ? (compact ? '<span class="dn dn-i">i</span>' : `<span class="dn">${esc(note)}</span>`) : ''}</td>`);
+  // Tagesinfo (Zeile entfällt, wenn der Filter „Tagesinfos“ aus ist)
+  if (F.note) {
+    out.push('<tr class="r-dn"><th class="name corner" title="Tagesinfo: kurze Notiz zum Tag – Feld anklicken zum Schreiben">Info</th>');
+    for (let i = 0; i < n; i++) {
+      const m = meta[i];
+      const note = m.note;
+      const tip = note ? `📝 Tagesinfo · ${D.fmt(m.iso, { weekday: true })}\n${note}\n(Klicken zum Bearbeiten)` : `Tagesinfo für ${D.fmt(m.iso, { weekday: true })} schreiben (klicken)`;
+      out.push(`<td class="nh${m.cls}${note ? ' hdn' : ''}" data-i="${i}" title="${esc(tip)}">${note ? (compact ? '<span class="dn dn-i">i</span>' : `<span class="dn">${esc(note)}</span>`) : ''}</td>`);
+    }
+    out.push('<td class="sum s1"></td><td class="sum s2"></td><td class="sum s3"></td></tr>');
   }
-  out.push('<td class="sum s1"></td><td class="sum s2"></td><td class="sum s3"></td></tr>');
   // KW
   out.push('<tr class="r-kw"><th class="name corner">KW</th>');
   for (let i = 0; i < n; i++) {
@@ -283,9 +331,9 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
     const m = meta[i];
     let cls = m.cls;
     const tip = [D.fmt(m.iso, { long: true })];
-    if (m.info.school) { cls += ' sf'; tip.push('Schulferien: ' + (m.info.school.name || '')); }
+    if (m.school) { cls += ' sf'; tip.push('Schulferien: ' + (m.school.name || '')); }
     if (m.duties.length) { cls += ' nd'; for (const d of m.duties) tip.push('Notdienst: ' + dutyNames(state, d)); }
-    if (m.info.note) tip.push('📝 ' + m.info.note);
+    if (m.note) tip.push('📝 ' + m.note);
     out.push(`<td class="dh${cls}" data-i="${i}" title="${esc(tip.join('\n'))}">${Number(m.iso.slice(8))}</td>`);
   }
   out.push('<td class="sum s1"></td><td class="sum s2"></td><td class="sum s3"></td></tr>');
@@ -293,7 +341,7 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
   out.push('<tr class="r-wd"><th class="name corner">Tag</th>');
   for (let i = 0; i < n; i++) {
     const m = meta[i];
-    out.push(`<td class="wh${m.cls}${m.info.school ? ' sf' : ''}">${D.WEEKDAYS_SHORT[m.wd]}</td>`);
+    out.push(`<td class="wh${m.cls}${m.school ? ' sf' : ''}">${D.WEEKDAYS_SHORT[m.wd]}</td>`);
   }
   const range = R.mode === 'month' ? 'im Monat' : R.mode === 'quarter' ? 'im Quartal' : 'im Jahr';
   out.push(`<th class="sum s1" title="Urlaubstage ${range}">U</th><th class="sum s2" title="Krankheitstage ${range}">K</th><th class="sum s3" title="Überstunden ${range} (Summe der ±Stunden)">Ü</th></tr>`);
@@ -323,8 +371,15 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
         const tip = [`${nm} · ${D.fmt(iso, { weekday: true })}`];
         const employed = E.isEmployed(st, iso);
         if (!employed) { cls += ' out'; tip.push('nicht beschäftigt'); }
-        if (ds.code) {
-          const def = ds.codeDef;
+        const def = ds.codeDef;
+        const hideCode = !!ds.code && (isAbsCode(def) ? !F.abs : def?.work ? !F.shift : false);
+        if (hideCode) {
+          // Nur ausgeblendet (Filter) – Zelle neutral, Kürzel bleibt gespeichert und zählt weiter zur Besetzung
+          cls += ' fh';
+          tip.push((def?.label || 'Kürzel ' + ds.code) + ' (per Filter ausgeblendet)');
+          if (def?.vacation && !def.request) sv += def.vacation;
+          if (def?.sick) sk += def.sick;
+        } else if (ds.code) {
           if (def) style = `background:${def.color};color:${def.text || '#000'}`;
           inner = `<span class="cd">${esc(ds.code)}</span>`;
           cls += ' has';
@@ -332,7 +387,7 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
           if (def?.request) cls += ' rq';
           if (def?.vacation && !def.request) sv += def.vacation;
           if (def?.sick) sk += def.sick;
-        } else if (ds.planned) {
+        } else if (ds.planned && F.shift) {
           inner = `<span class="pl">${esc(ds.planned)}</span>`;
           tip.push('Plan: ' + (E.getCode(state, ds.planned)?.label || ds.planned));
         }
@@ -343,7 +398,7 @@ function buildTable(state, R, rows, groups, meta, showAbs) {
           tip.push(`${fmtHours(hrs)} Std.`);
         }
         if (e?.note) { inner += '<i class="nt"></i>'; tip.push('Notiz: ' + e.note); }
-        const mk = e?.mark ? markById.get(e.mark) : null;
+        const mk = e?.mark && F.mark ? markById.get(e.mark) : null;
         if (mk) {
           cls += ' mkd';
           style += (style ? ';' : '') + `--mk:${esc(mk.color)}`;
@@ -439,6 +494,30 @@ function buildToolbar(ctx, R, state, meta) {
     h('div.pl-bar.pl-filters', roleSel, search, svSel, inactive.el, skip.el));
 }
 
+// Filter-/Legendenleiste (gleiche Optik wie im Kalender: Checkbox + Farbfeld + Text, rechts Personenfilter)
+function buildFilterBar(ctx, state, F, p, owner) {
+  const toggle = (id, on) => {
+    const off = FILTERS.filter((f) => (f.id === id ? !on : !F[f.id])).map((f) => f.id);
+    ctx.setParams({ aus: off.join(',') });
+  };
+  // Markierungen: Farbkreis aus den 6 Markierungsfarben der Einstellungen
+  const mc = markColors(state).map((m) => m.color).filter(Boolean);
+  const markSw = mc.length ? `background:conic-gradient(${mc.map((c, i) => `${c} ${(i * 100 / mc.length).toFixed(2)}% ${((i + 1) * 100 / mc.length).toFixed(2)}%`).join(',')})` : '';
+  const people = E.staffList(state, { pharmacyId: ctx.pharmacyId, includeInactive: ctx.params.all === '1' });
+  if (p && !people.some((s) => s.id === p)) { const extra = E.getStaff(state, p); if (extra) people.push(extra); }
+  return h('div.cal-filters.pl-cf', { role: 'group', 'aria-label': 'Anzeige-Filter' },
+    FILTERS.map((f) => h('label.check.cal-filter', { title: f.tip + (F[f.id] ? ' – ausblenden' : ' – einblenden') },
+      h('input', { type: 'checkbox', checked: F[f.id], dataset: { f: f.id }, onchange: (e) => toggle(f.id, e.target.checked) }),
+      h('i.cal-sw.' + f.sw, { 'aria-hidden': 'true', ...(f.id === 'mark' && markSw ? { style: markSw } : {}) }), h('span', f.label))),
+    h('span.grow'),
+    owner ? h('button.btn.btn-small.pl-mine' + (p === owner.id ? '.active' : ''), {
+      'aria-pressed': String(p === owner.id), title: 'Nur deine eigene Zeile, deine Dienste und Termine zeigen',
+      onclick: () => ctx.setParams({ p: p === owner.id ? '' : owner.id }),
+    }, 'Nur meine') : null,
+    select([{ value: '', label: 'Alle Personen' }, ...people.map((s) => ({ value: s.id, label: (s.name || s.short || '?') + (s.isOwner ? ' (ich)' : '') }))], p,
+      { class: 'input-compact cal-personsel pl-personsel', 'aria-label': 'Person', onchange: (e) => ctx.setParams({ p: e.target.value }) }));
+}
+
 function buildPalette(state) {
   const pal = h('div.pl-palette' + (mem.paintOn ? '' : '.hidden'), { role: 'toolbar', 'aria-label': 'Malmodus – Kürzel wählen' },
     h('span.pl-pal-label', 'Malen mit:'),
@@ -511,7 +590,7 @@ function buildLegend(state) {
 }
 
 // ---------- Unter dem Raster: Monatsnotiz + Ereignisse ----------
-function buildBelow(ctx, R, state) {
+function buildBelow(ctx, R, state, F, evVisible, pf) {
   const key = R.ym;
   const ta = h('textarea.input.pl-note', {
     rows: 4, placeholder: 'Wichtige Informationen / Termine für diesen Monat (z. B. Inventur, Urlaubssperre, Besprechungen) …',
@@ -525,10 +604,17 @@ function buildBelow(ctx, R, state) {
   ta.value = state.monthNotes?.[key] || '';
   const first = key + '-01';
   const n = D.daysInMonth(R.y, R.m0);
-  const items = E.upcoming(state, first, n);
-  for (const iso of D.range(first, D.addDays(first, n - 1))) {
-    const note = state.dayNotes?.[iso];
-    if (note) items.push({ iso, type: 'daynote', title: note });
+  // Monatsliste unter denselben Filtern wie das Raster
+  const items = E.upcoming(state, first, n).filter((x) => (x.type === 'holiday' ? F.hol
+    : x.type === 'birthday' ? F.bday
+      : x.type === 'event' ? evVisible(x.item)
+        : x.type === 'duty' ? F.duty && (!pf || [x.item.apoId, x.item.ptaId, x.item.driverId].includes(pf))
+          : true));
+  if (F.note) {
+    for (const iso of D.range(first, D.addDays(first, n - 1))) {
+      const note = state.dayNotes?.[iso];
+      if (note) items.push({ iso, type: 'daynote', title: note });
+    }
   }
   const dnFirst = (x) => (x.type === 'daynote' ? 0 : 1);
   items.sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : dnFirst(a) - dnFirst(b)));

@@ -1,5 +1,5 @@
 // Einstellungen: Startseite mit Kachel-Menü + Suche, danach die Bereiche
-// Allgemein, Darstellung & Programmfarben, Kalenderfarben, Kürzel & Farben, Markierungsfarben,
+// Legende (alle Zeichen & Farben), Allgemein, Darstellung & Programmfarben, Kalenderfarben, Kürzel & Farben, Markierungsfarben,
 // Passwort & Sicherheit, Apotheken, Feiertage & Brauchtum, Daten & Sicherung, Über.
 import { h, modal, confirmDialog, toast, field, input, select, checkbox, download, pickFile, num } from '../ui/dom.js';
 import { codeChip } from '../ui/common.js';
@@ -16,6 +16,10 @@ export const APP_VERSION = '1.0.0';
  * status(ctx): kurzer aktueller Stand für die Kachel (String oder Node).
  */
 const SECTIONS = [
+  { id: 'legende', icon: '📖', title: 'Legende – alle Zeichen & Farben', featured: true,
+    desc: 'Was bedeutet welche Farbe, welches Kürzel, welches Symbol? Alles auf einen Blick – Farben und Bezeichnungen direkt anpassen, Legende drucken.',
+    keywords: 'legende zeichen symbol symbole farbe farben kürzel bedeutung erklärung ampel markierung kalender feiertag drucken übersicht icon emoji',
+    status: (c) => { const n = legendCustomCount(c.state); return `${c.state.codes.length} Kürzel · ${n ? `${n} ${n === 1 ? 'Farbe' : 'Farben'} angepasst` : 'alles Standard'}`; } },
   { id: 'allgemein', icon: '⚙️', title: 'Allgemein', desc: 'Name, Bundesland, Standard-Jahr, Urlaubs-Rundung und Besetzungsregeln.',
     keywords: 'name chef bundesland jahr rundung urlaub anspruch besetzung regeln ampel feiertag geschlossen schulferien anfrage notdienst überstunden halb',
     status: (c) => `${STATES[c.state.settings.state] || c.state.settings.state || '–'} · Jahr ${c.state.settings.year || c.year}` },
@@ -51,6 +55,7 @@ const SECTIONS = [
 ];
 
 const RENDERERS = {
+  legende: (r, c) => renderLegend(r, c),
   allgemein: (r, c) => renderGeneral(r, c),
   darstellung: (r, c) => renderAppearance(r, c),
   kalenderfarben: (r, c) => renderCalendarColors(r, c),
@@ -95,7 +100,7 @@ function renderHome(root, ctx) {
     let status = '';
     try { status = sec.status(ctx); } catch { status = ''; }
     const tone = sec.tone ? safe(() => sec.tone(ctx)) : '';
-    return h('a.set-tile' + (tone ? '.set-tile-' + tone : ''), { href: '#/einstellungen?tab=' + sec.id, dataset: { id: sec.id } },
+    return h('a.set-tile' + (sec.featured ? '.set-tile-featured' : '') + (tone ? '.set-tile-' + tone : ''), { href: '#/einstellungen?tab=' + sec.id, dataset: { id: sec.id } },
       h('span.set-tile-icon', { 'aria-hidden': 'true' }, sec.icon),
       h('span.set-tile-text',
         h('strong.set-tile-title', sec.title),
@@ -148,7 +153,7 @@ function renderSection(root, ctx, sec) {
   });
   const main = h('div.set-main', head, mobileSel, content);
   root.append(h('div.set-layout', subnav, main));
-  if (readOnly && sec.id !== 'sicherheit' && sec.id !== 'ueber') {
+  if (readOnly && sec.id !== 'sicherheit' && sec.id !== 'ueber' && sec.id !== 'legende') { // Legende: Suche/Drucken bleiben bedienbar, Editoren sperrt sie selbst
     content.append(readOnlyBanner());
     const fs = h('fieldset.set-fieldset', { disabled: true });
     content.append(fs);
@@ -1329,6 +1334,396 @@ function renderMarkColors(root, ctx) {
         h('li', 'Eine Markierung ist unabhängig vom Kürzel: „Eintrag löschen“ entfernt das Kürzel, aber nicht die Markierung – und umgekehrt.'),
         h('li', 'Kräftige, gut unterscheidbare Farben funktionieren am besten – auch im Ausdruck.'),
         h('li', 'Für Abwesenheiten (Urlaub, Krank, Schule) nimmst du besser ein Kürzel – das zählt dann auch für Besetzung und Urlaubskonto.'))));
+}
+
+// =====================================================================================
+// LEGENDE – alle Zeichen & Farben (Übersicht + direkt anpassen)
+// =====================================================================================
+let legendQuery = ''; // Suchtext der Legende – bleibt beim Neuzeichnen erhalten
+const legendFocus = { key: '', t: 0 }; // letztes bedientes Feld, damit der Fokus nach dem Speichern erhalten bleibt
+
+/** Ampel: Schrift-/Punktfarbe (fg) und Hintergrund (bg). Wird wie die Kalenderfarben in appearance.statusColors gespeichert. */
+const LG_STATUS = [
+  { st: 'under', fg: '--st-under', bg: '--st-under-bg', word: 'rot', title: 'Unterbesetzt', sample: '3/5', diff: '−2',
+    meaning: 'Es sind weniger Personen eingeplant, als laut Soll-Besetzung nötig sind.' },
+  { st: 'relaxed', fg: '--st-relaxed', bg: '--st-relaxed-bg', word: 'orange', title: 'Zu wenig – in den Ferien erlaubt', sample: '4/5', diff: '−1',
+    meaning: 'Unterbesetzt, aber in den Schulferien vormittags ausdrücklich erlaubt (Regel unter „Allgemein“).' },
+  { st: 'ok', fg: '--st-ok', bg: '--st-ok-bg', word: 'gelb', title: 'Genau besetzt', sample: '5/5', diff: '0',
+    meaning: 'Genau so viele wie nötig – kein Puffer, falls noch jemand ausfällt.' },
+  { st: 'over', fg: '--st-over', bg: '--st-over-bg', word: 'grün', title: 'Gut besetzt (Puffer)', sample: '6/5', diff: '+1',
+    meaning: 'Mehr Personal als nötig – hier kann eher jemand Urlaub bekommen.' },
+  { st: 'closed', fg: null, bg: '--st-closed-bg', word: 'grau', title: 'Geschlossen / kein Bedarf', sample: '–', diff: '',
+    meaning: 'Feiertag, Sonntag oder kein Soll eingetragen (z. B. Mittwochnachmittag) – hier wird nichts gezählt.' },
+];
+
+/** Vorschau-Art und Fundort je Kalenderfarbe */
+const LG_CAL = {
+  '--c-holiday': { chip: '🎌 Ostermontag', col: 38, where: 'Planer (ganze Spalte), Kalender, Übersicht' },
+  '--c-custom': { chip: '🎭 Rosenmontag', col: 30, where: 'Planer (ganze Spalte), Kalender' },
+  '--c-event': { chip: '📌 Termin', dot: true, border: true, where: 'Kalender (Termine der Kategorie Apotheke), Punkt in der Planer-Zeile „Ereignisse“' },
+  '--c-birthday': { chip: '🎂 Geburtstag', dot: true, where: 'Kalender, Übersicht, Punkt in der Planer-Zeile „Ereignisse“' },
+  '--c-school': { chip: '🎒 Ferien', txt: true, line: true, where: 'Kalender (Hintergrund), Linie unter dem Datum im Planer' },
+  '--c-duty': { chip: '🌙 Notdienst', bar: true, where: 'Planer (Balken am Datum und unten in der Zelle), Kalender, Notdienste' },
+  '--c-sunday': { chip: 'So', txt: true, col: 60, where: 'Planer (ganze Spalte), Kalender' },
+  '--c-today': { chip: 'heute', txt: true, col: 40, today: true, where: 'Planer (Spalte mit Rahmen), Kalender' },
+  '--c-week': { chip: 'KW', txt: true, col: 38, where: 'Planer (laufende Woche), Kalender' },
+  '--c-over-hours': { hr: '+1,5', fg: '#0b3d12', where: 'Stunden-Badge oben rechts in der Planer-Zelle, Konten' },
+  '--c-minus-hours': { hr: '−2', fg: '#9c0006', where: 'Stunden-Badge oben rechts in der Planer-Zelle, Konten' },
+  '--c-daynote': { chip: '📝 Inventur', note: true, where: 'Planer-Zeile „Info“, Kalender, Übersicht' },
+};
+
+/** Zeichen und Symbole, die in der App vorkommen (nur Erklärung). pv: Text oder Funktion → Node */
+const LG_SYMBOLS = [
+  { group: 'Im Planer', items: [
+    { pv: () => h('span.lgd-cell', h('span.code-chip.code-small.code-planned', 't')), title: 'Gestricheltes Kürzel', meaning: 'Steht so im Wochenplan der Person – noch nicht fest eingetragen, zählt aber für die Besetzung.' },
+    { pv: (st) => lgCodeCell(st, '?'), title: 'Gepunktet unterstrichen', meaning: 'Urlaubsantrag („?“) – noch nicht genehmigt.' },
+    { pv: () => h('span.lgd-cell', h('b.lgd-hr.lgd-hr-pos', '+1,5'), 't'), title: 'Stunden-Badge oben rechts', meaning: 'Plus- oder Minusstunden an diesem Tag (grün = Überstunden, rot = Minusstunden). Eintragen mit einer Ziffer oder „± Stunden / Notiz“.' },
+    { pv: () => h('span.lgd-cell', h('i.lgd-nt'), 't'), title: 'Goldenes Dreieck oben links', meaning: 'Notiz zu dieser Person an diesem Tag – Maus darauf zeigt den Text.' },
+    { pv: () => h('span.lgd-cell.lgd-cell-dt', 't'), title: 'Farbiger Balken unten', meaning: 'Die Person hat an diesem Tag Notdienst.' },
+    { pv: () => h('span.lgd-cell.lgd-cell-conf', 'u'), title: 'Roter Rahmen', meaning: 'Konflikt: zum Notdienst eingeteilt, aber abwesend (⚠ im Tooltip).' },
+    { pv: () => h('span.lgd-cell.lgd-cell-out'), title: 'Schraffiert', meaning: 'Person ist an diesem Tag (noch/nicht mehr) beschäftigt – Eintritt/Austritt.' },
+    { pv: () => h('span.lgd-cell.lgd-cell-date', h('i.lgd-moon', '🌙'), '18'), title: '🌙 am Datum', meaning: 'An diesem Tag hat die Apotheke Notdienst (Balken in Notdienst-Farbe).' },
+    { pv: () => h('span.lgd-cell.lgd-cell-date.lgd-cell-sf', '18'), title: 'Grüne Linie unter dem Datum', meaning: 'Schulferien.' },
+    { pv: () => h('span.lgd-cell', h('i.lgd-dot', { style: { background: 'var(--c-holiday)' } }), h('i.lgd-dot', { style: { background: 'var(--c-birthday)' } }), h('i.lgd-more', '+')), title: 'Punkte in der Zeile „Ereignisse“', meaning: 'Feiertag, Brauchtum, Termin, Geburtstag oder Notdienst (Farbe wie unten bei den Kalenderfarben). „+“ = weitere Ereignisse – Maus darauf zeigt alle.' },
+    { pv: () => h('span.lgd-cell.lgd-cell-info', 'i'), title: '„i“ / Text in der Zeile „Info“', meaning: 'Tagesinfo – kurze Notiz zum Tag für alle (📝). In kompakten Ansichten nur als „i“.' },
+    { pv: () => h('span.lgd-sym-txt', 'KW 07'), title: 'KW', meaning: 'Kalenderwoche (nach DIN/ISO, Woche beginnt am Montag).' },
+    { pv: () => h('span.lgd-sum', h('b', 'U'), h('b', 'K'), h('b', 'Ü')), title: 'Spalten U · K · Ü', meaning: 'Rechts neben jeder Person: Urlaubstage, Krankheitstage und Überstunden-Summe im angezeigten Zeitraum. Grün = Plus, rot = Minus.' },
+    { pv: () => h('span.lgd-sym-txt.lgd-red', '▲3'), title: '▲ Zahl', meaning: 'In den Besetzungszeilen ganz rechts: an so vielen Tagen ist dieser Halbtag unterbesetzt.' },
+    { pv: () => h('span.lgd-sym-txt', '🏷'), title: 'Markierung (im Tooltip)', meaning: 'Zeigt Farbe/Bezeichnung der Markierung beim Darüberfahren.' },
+    { pv: () => h('span.lgd-sym-txt', '🎁'), title: 'Geschenk', meaning: 'Wunsch zum Geburtstag (im Tagesdetail des Planers).' },
+  ] },
+  { group: 'Kalender, Übersicht & Termine', items: [
+    { pv: '🎌', title: 'Gesetzlicher Feiertag', meaning: 'Die Apotheke ist geschlossen (wenn unter „Allgemein“ so eingestellt).' },
+    { pv: '🎭', title: 'Brauchtumstag', meaning: 'Karneval, Heiligabend, Silvester … (unter „Feiertage & Brauchtum“).' },
+    { pv: '🎒', title: 'Schulferien', meaning: 'Ferienzeitraum – vormittags darf es dann knapper sein (Ampel orange).' },
+    { pv: '🎂', title: 'Geburtstag / Jubiläum', meaning: 'Von Mitarbeitern oder aus der Geburtstagsliste.' },
+    { pv: '💐', title: 'Blumen-/Geschenkwunsch', meaning: 'Hinterlegter Wunsch zum Geburtstag (Übersicht).' },
+    { pv: '🌙', title: 'Notdienst', meaning: 'Notdienst der Apotheke; im Planer auch an der Person.' },
+    { pv: '📝', title: 'Tagesinfo / Monatsnotiz', meaning: 'Kurze Notiz für alle – zum Tag oder zum Monat.' },
+    { pv: '📌', title: 'Termin / angeheftete Info', meaning: 'Termin in der Übersicht bzw. oben angeheftete Information.' },
+    { pv: '🔒', title: 'Privat / vertraulich', meaning: 'Privater Termin oder vertrauliche Info. In der Kopfzeile: Chef-Kalender sofort sperren.' },
+    { pv: '↻', title: 'Wiederkehrend', meaning: 'Termin wiederholt sich (täglich, wöchentlich, monatlich, jährlich).' },
+    { pv: '🕘', title: 'Meine Schicht', meaning: 'Deine eigene Schicht an diesem Tag (Kalender).' },
+    { pv: 'ℹ️', title: 'Info', meaning: 'Allgemeine Information / Hinweis.' },
+    { pv: '⤓', title: 'iCal', meaning: 'Termine, Notdienste und Feiertage für Outlook oder das Handy exportieren.' },
+  ] },
+  { group: 'Hinweise, Kopfzeile & Bedienung', items: [
+    { pv: () => h('span.lgd-sym-txt.lgd-ok', '✓ gespeichert'), title: '✓ gespeichert', meaning: 'Alle Änderungen sind gespeichert (oben rechts). Auch: „alles in Ordnung“, „kein Konflikt“.' },
+    { pv: () => h('span.lgd-sym-txt.lgd-warn', '⚠'), title: 'Warnung', meaning: 'Etwas wird knapp oder passt nicht – z. B. „knapp, wenn offene Anträge genehmigt werden“. Oben rechts „⚠ Datei“: Zugriff auf den Datenordner muss neu erlaubt werden.' },
+    { pv: () => h('i.lgd-amp.lgd-amp-ok.lgd-risk'), title: '⚠ in der Ampel', meaning: 'Heute noch ausreichend – wird aber knapp, wenn offene Urlaubsanträge genehmigt werden.' },
+    { pv: '⛔', title: 'Schwerer Konflikt', meaning: 'Bei den Notdiensten: so kann der Dienst nicht stattfinden.' },
+    { pv: '↶ ↷', title: 'Rückgängig / Wiederholen', meaning: 'Letzte Änderung zurücknehmen (Strg+Z) bzw. wiederholen.' },
+    { pv: '👁', title: 'Nur-Lesen', meaning: 'Mit dem Ansichts-Passwort geöffnet: alles ansehen, nichts ändern.' },
+    { pv: '💾', title: 'Sicherung', meaning: 'Erinnerung an die Datensicherung bzw. „Speichern“.' },
+    { pv: 'Ø', title: 'Durchschnitt', meaning: 'Durchschnittswert (z. B. eingeplant in den nächsten 8 Wochen).' },
+    { pv: '🎯', title: 'Soll-Besetzung', meaning: 'Soll-Besetzung bzw. Ausnahme der Soll-Besetzung für einen Tag.' },
+    { pv: '🔮', title: 'Was wäre wenn …', meaning: 'Durchspielen, wie sich ein Urlaub auf die Besetzung auswirkt.' },
+    { pv: '± ', title: '± Stunden', meaning: 'Plus-/Minusstunden eintragen.' },
+    { pv: '✎ 🗑', title: 'Bearbeiten / Löschen', meaning: 'Stift = bearbeiten, Mülleimer = löschen.' },
+    { pv: () => h('span.lgd-sym-txt', h('kbd', '⇧'), ' ', h('kbd', '1'), '…', h('kbd', '6')), title: 'Umschalt + 1 … 6', meaning: 'Setzt im Planer die Markierung 1 … 6, Umschalt + 0 entfernt sie.' },
+  ] },
+];
+
+const HALF = { vm: 'vormittags', nm: 'nachmittags', full: 'ganzer Tag' };
+const dayAmount = (v) => (v === 0.5 ? 'halber Tag' : `${num(v)} ${Number(v) === 1 ? 'Tag' : 'Tage'}`);
+
+/** Wirkung eines Kürzels in Worten: [[art, text], …] */
+export function codeEffectWords(c, settings = {}) {
+  const out = [];
+  if (c.work) out.push(['work', c.work === 'full' ? 'Arbeit ganzer Tag' : `Arbeit ${HALF[c.work]}`]);
+  if (c.request) {
+    out.push(['req', 'Antrag – nicht genehmigt']);
+    if (c.vacation) out.push(['vac', `nach Genehmigung: Urlaub ${dayAmount(c.vacation)}`]);
+    out.push(['info', settings.requestCountsAsAbsent ? 'Ampel: zählt schon als abwesend' : 'Ampel: nur Warnung ⚠']);
+  } else {
+    if (c.absent) out.push(['abs', c.absent === 'full' ? 'abwesend ganzer Tag' : `abwesend ${HALF[c.absent]}`]);
+    if (c.vacation) out.push(['vac', `zählt als Urlaub ${dayAmount(c.vacation)}`]);
+    else if (c.absent && /urlaub/i.test(`${c.group} ${c.label}`)) out.push(['info', 'ohne Abzug vom Urlaubsanspruch']);
+    if (c.sick) out.push(['sick', `zählt als Krank ${dayAmount(c.sick)}`]);
+  }
+  if (c.absent && c.absent !== 'full' && !c.request) out.push(['info', 'andere Hälfte laut Plan']);
+  if (!out.length) out.push(['none', 'keine Wirkung (nur Hinweis)']);
+  return out;
+}
+
+function lgCodeCell(state, id) {
+  const def = E.getCode(state, id);
+  return h('span.lgd-cell.lgd-cell-code' + (def?.request ? '.is-req' : ''), { style: def ? { background: def.color, color: def.text || '#000' } : {} }, h('span.lgd-cd', id));
+}
+
+function legendCustomCount(state) {
+  let n = customColorCount(state);
+  for (const c of state.codes) { const d = DEFAULT_CODES.find((x) => x.id === c.id); if (d && (d.color !== c.color || d.text !== c.text)) n++; }
+  markColors(state).forEach((m, i) => { if (String(m.color).toLowerCase() !== DEFAULT_MARK_COLORS[i].color) n++; });
+  return n;
+}
+
+/** Eine Zeile der Legende */
+function lgRow({ pv, title, meaning, tags, ctrl, search = '', custom = false }) {
+  return h('div.lgd-row' + (custom ? '.is-custom' : ''), { dataset: { q: norm(search) } },
+    h('div.lgd-pv', { 'aria-hidden': 'true' }, pv),
+    h('div.lgd-info', h('div.lgd-title', title), meaning ? h('p.lgd-mean', meaning) : null, tags && tags.length ? h('div.lgd-tags', tags) : null),
+    ctrl ? h('div.lgd-ctrl', ctrl) : null);
+}
+
+function lgStd(custom, title, onReset, readOnly) {
+  return custom
+    ? h('button.btn.btn-small.btn-ghost.lgd-std', { type: 'button', title, disabled: readOnly, onclick: onReset }, '↺ Standard')
+    : h('span.lgd-std.lgd-std-ok', 'Standard');
+}
+
+/** Farbwähler für eine CSS-Variable (Live-Vorschau am <html>, gespeichert bei „change“) */
+function lgVarPicker(ctx, prop, key, label, caption, readOnly, onLive) {
+  const saved = appearance(ctx.state)[key] || {};
+  const cur = toHex(saved[prop]) || defaultVar(prop);
+  const inp = h('input.input.set-color.lgd-color', { type: 'color', value: cur, disabled: readOnly, 'aria-label': `${caption ? caption + ' – ' : ''}${label}`, dataset: { lgk: `${key}${prop}` } });
+  inp.addEventListener('input', () => { liveSet(prop, inp.value); onLive?.(inp.value); });
+  inp.addEventListener('change', () => saveAppearance(ctx, (ap) => { ap[key] = { ...(ap[key] || {}), [prop]: inp.value }; }, `Farbe „${label}“ geändert`));
+  return h('label.lgd-pick', inp, caption ? h('small', caption) : null);
+}
+
+function lgSection(id, icon, title, text, body, extra) {
+  return h('section.card.set-card.lgd-sec', { id: 'lgd-' + id, dataset: { title: norm(title) } },
+    h('div.card-head', h('h2', h('span', { 'aria-hidden': 'true' }, icon), ' ', title), extra || null),
+    text ? explain(text) : null,
+    body);
+}
+
+function lgGroup(title, rows) {
+  return h('div.lgd-group', title ? h('h3.lgd-group-title', title) : null, h('div.lgd-list', rows));
+}
+
+function renderLegend(root, ctx) {
+  const { state } = ctx;
+  const readOnly = isReadOnly(ctx);
+  const s = state.settings;
+
+  // ---------- 1. Kürzel ----------
+  const updCode = (id, fn, label) => ctx.store.update((st) => { const c = st.codes.find((x) => x.id === id); if (c) fn(c); }, label);
+  const codeGroups = new Map();
+  for (const c of state.codes) {
+    const g = c.group || 'Sonstiges';
+    if (!codeGroups.has(g)) codeGroups.set(g, []);
+    const def = DEFAULT_CODES.find((d) => d.id === c.id);
+    const cell = lgCodeCell(state, c.id);
+    const chip = codeChip(state, c.id);
+    const bg = h('input.input.set-color.lgd-color', { type: 'color', value: toHex(c.color) || '#e5e7eb', disabled: readOnly, 'aria-label': `Hintergrund – Kürzel ${c.id}`, dataset: { lgk: 'cbg' + c.id } });
+    const fg = h('input.input.set-color.lgd-color', { type: 'color', value: toHex(c.text) || '#000000', disabled: readOnly, 'aria-label': `Schrift – Kürzel ${c.id}`, dataset: { lgk: 'cfg' + c.id } });
+    bg.addEventListener('input', () => { cell.style.background = bg.value; chip.style.background = bg.value; });
+    fg.addEventListener('input', () => { cell.style.color = fg.value; chip.style.color = fg.value; });
+    bg.addEventListener('change', () => updCode(c.id, (x) => { x.color = bg.value; }, `Farbe von „${c.id}“ geändert`));
+    fg.addEventListener('change', () => updCode(c.id, (x) => { x.text = fg.value; }, `Schriftfarbe von „${c.id}“ geändert`));
+    const label = input({ value: c.label || '', maxlength: 60, disabled: readOnly, class: 'lgd-label', 'aria-label': `Bezeichnung für Kürzel ${c.id}`, dataset: { lgk: 'cl' + c.id } });
+    label.addEventListener('change', () => { const v = label.value.trim(); if (v && v !== c.label) updCode(c.id, (x) => { x.label = v; }, `Kürzel „${c.id}“ umbenannt`); else label.value = c.label; });
+    const changed = def && (def.color !== c.color || def.text !== c.text || def.label !== c.label);
+    const effects = codeEffectWords(c, s);
+    codeGroups.get(g).push(lgRow({
+      pv: [cell, chip],
+      title: [h('code.lgd-id', c.id), label],
+      tags: effects.map(([k, t]) => h('span.lgd-tag.lgd-tag-' + k, t)),
+      ctrl: [h('label.lgd-pick', bg, h('small', 'Hintergrund')), h('label.lgd-pick', fg, h('small', 'Schrift')),
+        def ? lgStd(changed, `Standard wiederherstellen (${def.label}, ${def.color.toUpperCase()})`, () => updCode(c.id, (x) => { x.color = def.color; x.text = def.text; x.label = def.label; }, `„${c.id}“ zurückgesetzt`), readOnly)
+          : h('span.lgd-std', 'eigenes Kürzel')],
+      search: `kürzel code ${c.id} ${c.label} ${g} ${effects.map((e) => e[1]).join(' ')}`,
+      custom: changed,
+    }));
+  }
+  const codesSec = lgSection('codes', '🎨', 'Kürzel im Planer',
+    'So sehen die Kürzel im Planer aus (links die Zelle, daneben als Plakette) und das bewirken sie. Farbe und Bezeichnung kannst du hier direkt ändern.',
+    [...codeGroups.entries()].map(([g, rows]) => lgGroup(g, rows)),
+    h('a.btn.btn-small', { href: '#/einstellungen?tab=kuerzel', title: 'Eigene Kürzel anlegen, Wirkung ändern, löschen' }, '＋ Kürzel anlegen / Wirkung ändern →'));
+
+  // ---------- 2. Ampel ----------
+  const statusRows = LG_STATUS.map((x) => {
+    const saved = appearance(state).statusColors || {};
+    const custom = !!(saved[x.bg] || (x.fg && saved[x.fg]));
+    const lbl = STATUS_COLOR_VARS.find(([p]) => p === x.fg)?.[1] || `${x.title} (${x.word})`;
+    return lgRow({
+      pv: [h('span.status-badge.status-' + x.st, x.word), h('i.lgd-amp.lgd-amp-' + x.st), h('span.lgd-bc.status-' + x.st, x.sample)],
+      title: [h('strong', x.title), h('span.lgd-sub', ` – ${x.word}`)],
+      meaning: x.meaning,
+      tags: x.diff ? [h('span.lgd-tag.lgd-tag-info', `Ist/Soll ${x.sample} · oder ${x.diff}`)] : null,
+      ctrl: [x.fg ? lgVarPicker(ctx, x.fg, 'statusColors', lbl, 'Schrift/Punkt', readOnly) : null,
+        lgVarPicker(ctx, x.bg, 'statusColors', `${x.title} Hintergrund`, 'Hintergrund', readOnly),
+        lgStd(custom, 'Standardfarben wiederherstellen', () => saveAppearance(ctx, (ap) => { const n = { ...(ap.statusColors || {}) }; delete n[x.bg]; if (x.fg) delete n[x.fg]; ap.statusColors = n; }, `Ampel „${x.word}“: Standard`), readOnly)],
+      search: `ampel besetzung status ${x.word} ${x.title} ${x.meaning}`,
+      custom,
+    });
+  });
+  statusRows.push(
+    lgRow({ pv: [h('span.lgd-bc.status-over', '+1'), h('span.lgd-bc.status-under', '−2'), h('span.lgd-bc.status-ok', '0')], title: h('strong', '+ / − Zahlen in den Besetzungszeilen'),
+      meaning: 'Ist − Soll je Halbtag: +1 = eine Person mehr als nötig, −2 = zwei fehlen, 0 = genau besetzt. Umschaltbar auf „Ist/Soll“ (z. B. 5/5).', search: 'plus minus zahl ist soll besetzung differenz' }),
+    lgRow({ pv: h('i.lgd-amp.lgd-amp-ok.lgd-risk'), title: h('strong', '⚠ in der Ampel'),
+      meaning: 'Jetzt ausreichend – wird aber knapp, wenn die offenen Urlaubsanträge genehmigt werden.', search: 'warnung knapp antrag ampel' }));
+  const ampSec = lgSection('ampel', '🚦', 'Ampel / Besetzung',
+    'Die Ampel-Zeile im Planer und die Besetzungszeilen darunter zeigen, ob genug Personal da ist. Schrift-/Punktfarbe und Hintergrund kannst du anpassen – achte auf gute Unterscheidbarkeit (auch bei Rot-Grün-Schwäche).',
+    lgGroup(null, statusRows));
+
+  // ---------- 3. Kalenderfarben ----------
+  const calSaved = appearance(state).calendarColors || {};
+  const calRows = CALENDAR_COLOR_VARS.map(([prop, label]) => {
+    const p = LG_CAL[prop] || { chip: label };
+    const v = `var(${prop})`;
+    const pv = [];
+    if (p.col) pv.push(h('span.lgd-cell.lgd-cell-col' + (p.today ? '.lgd-cell-today' : ''), { style: { background: `color-mix(in srgb, ${v} ${p.col}%, var(--surface))` } }, p.today ? '21' : ''));
+    if (p.dot) pv.push(h('span.lgd-cell', h('i.lgd-dot', { style: { background: v } })));
+    if (p.line) pv.push(h('span.lgd-cell.lgd-cell-date', { style: { boxShadow: `inset 0 -4px 0 ${v}` } }, '18'));
+    if (p.bar) pv.push(h('span.lgd-cell.lgd-cell-date', { style: { backgroundImage: `linear-gradient(${v}, ${v})`, backgroundSize: '100% 5px', backgroundRepeat: 'no-repeat' } }, '18'));
+    if (p.hr) pv.push(h('span.lgd-cell', h('b.lgd-hr', { style: { background: v, color: p.fg } }, p.hr), 't'));
+    if (p.chip) pv.push(h('span.lgd-chip' + (p.border ? '.lgd-chip-ev' : '') + (p.note ? '.lgd-chip-note' : ''), { style: p.border ? { borderLeftColor: v, background: `color-mix(in srgb, ${v} 20%, var(--surface))` } : { background: v, color: p.txt ? 'var(--text)' : '' } }, p.chip));
+    return lgRow({
+      pv, title: h('strong', label), meaning: `${COLOR_HELP[prop] || ''}${p.where ? ' · ' + p.where : ''}`,
+      ctrl: [lgVarPicker(ctx, prop, 'calendarColors', label, null, readOnly),
+        lgStd(!!calSaved[prop], `Standardfarbe (${defaultVar(prop).toUpperCase()}) wiederherstellen`, () => saveAppearance(ctx, (ap) => { const n = { ...(ap.calendarColors || {}) }; delete n[prop]; ap.calendarColors = n; }, `Farbe „${label}“: Standard`), readOnly)],
+      search: `kalender farbe tag ${label} ${COLOR_HELP[prop] || ''} ${p.where || ''} ${p.chip || ''}`,
+      custom: !!calSaved[prop],
+    });
+  });
+  const cats = [['privat', 'Privat', 'var(--focus)', 'Fokusfarbe (blau)'], ['apotheke', 'Apotheke', 'var(--c-event)', 'Termin-Farbe oben'], ['personal', 'Personal / Team', 'var(--st-over)', 'Ampel grün'], ['extern', 'Extern', 'var(--gold)', 'Akzentfarbe (Darstellung)']];
+  calRows.push(lgRow({
+    pv: h('span.lgd-chips', cats.map(([, l, c]) => h('span.lgd-chip.lgd-chip-ev', { style: { borderLeftColor: c, background: `color-mix(in srgb, ${c} 20%, var(--surface))` } }, l))),
+    title: h('strong', 'Termin-Kategorien'),
+    meaning: 'Termine haben links einen farbigen Streifen je Kategorie: ' + cats.map(([, l, , w]) => `${l} = ${w}`).join(', ') + '. Private Termine zusätzlich mit 🔒.',
+    search: 'termin kategorie privat apotheke personal team extern',
+  }));
+  const calSec = lgSection('kalender', '🗓️', 'Kalender-Kategorien & Tagesfarben',
+    'Farben für besondere Tage und Einträge – im Planer als Spaltenfarbe oder Punkt, im Kalender als farbiges Feld. Im Dunkelmodus werden helle Standardfarben automatisch abgedunkelt; eigene Farben gelten in beiden Modi.',
+    lgGroup(null, calRows));
+
+  // ---------- 4. Markierungen ----------
+  const marks = markColors(state);
+  const updMark = (i, fn, label) => ctx.store.update((st) => {
+    const list = (Array.isArray(st.settings.markColors) && st.settings.markColors.length === 6 ? st.settings.markColors : DEFAULT_MARK_COLORS).map((m) => ({ ...m }));
+    fn(list[i]); st.settings.markColors = list;
+  }, label);
+  const markRows = marks.map((m, i) => {
+    const def = DEFAULT_MARK_COLORS[i];
+    const pvCell = h('span.lgd-cell.lgd-mcell', codeChip(state, ['t', 'v', 'u', 't', 'n', 'k'][i], { small: true }), h('i.lgd-mkc'));
+    const pill = h('span.lgd-mpill', h('i.lgd-mdot'), h('span', m.label || def.label));
+    const wrap = h('span.lgd-mwrap', pvCell, pill);
+    wrap.style.setProperty('--mk', m.color);
+    const color = h('input.input.set-color.lgd-color', { type: 'color', value: toHex(m.color) || def.color, disabled: readOnly, 'aria-label': `Farbe Markierung ${i + 1}`, dataset: { lgk: 'mc' + i } });
+    color.addEventListener('input', () => wrap.style.setProperty('--mk', color.value));
+    color.addEventListener('change', () => updMark(i, (x) => { x.color = color.value; }, `Markierungsfarbe ${i + 1} geändert`));
+    const label = input({ value: m.label || '', maxlength: 30, placeholder: def.label, disabled: readOnly, class: 'lgd-label', 'aria-label': `Bezeichnung Markierung ${i + 1}`, dataset: { lgk: 'ml' + i } });
+    label.addEventListener('input', () => { pill.lastChild.textContent = label.value || def.label; });
+    label.addEventListener('change', () => { const v = label.value.trim() || def.label; if (v !== m.label) updMark(i, (x) => { x.label = v; }, `Markierung „${v}“ benannt`); });
+    const changed = String(m.color).toLowerCase() !== def.color || m.label !== def.label;
+    return lgRow({
+      pv: wrap,
+      title: [h('span.lgd-mnum', String(i + 1)), label],
+      tags: [h('span.lgd-tag.lgd-tag-info', h('kbd', 'Umschalt'), ' + ', h('kbd', String(i + 1)), ' im Planer')],
+      ctrl: [h('label.lgd-pick', color, h('small', 'Farbe')),
+        lgStd(changed, `Standard (${def.label}) wiederherstellen`, () => updMark(i, (x) => { x.color = def.color; x.label = def.label; }, `Markierung ${i + 1} zurückgesetzt`), readOnly)],
+      search: `markierung markieren ${i + 1} ${m.label} ${def.label} umschalt`,
+      custom: changed,
+    });
+  });
+  markRows.push(lgRow({ pv: h('span.lgd-sym-txt', h('kbd', 'Umschalt'), ' + ', h('kbd', '0')), title: h('strong', 'Markierung entfernen'),
+    meaning: 'Entfernt die Markierung (das Kürzel bleibt). Markierungen setzt du auch über die Malen-Leiste oder per Klick auf das Feld.', search: 'markierung entfernen löschen umschalt 0' }));
+  const markSec = lgSection('markierungen', '🖍️', 'Markierungen (Person + Tag)',
+    'Hebt eine Person an einem Tag hervor: farbiger Rahmen und Eck-Dreieck unten rechts – das Kürzel bleibt lesbar. Gib jeder Farbe eine Bezeichnung, damit alle wissen, was sie bedeutet.',
+    lgGroup(null, markRows),
+    h('a.btn.btn-small', { href: '#/einstellungen?tab=markierungen' }, 'Mehr zu Markierungen →'));
+
+  // ---------- 5. Symbole ----------
+  const symSec = lgSection('symbole', '🔣', 'Symbole & Zeichen',
+    'Was die kleinen Zeichen in Planer, Kalender und Übersicht bedeuten (nur Erklärung).',
+    LG_SYMBOLS.map((g) => lgGroup(g.group, g.items.map((x) => lgRow({
+      pv: typeof x.pv === 'function' ? x.pv(state) : h('span.lgd-sym', x.pv),
+      title: h('strong', x.title), meaning: x.meaning,
+      search: `symbol zeichen ${g.group} ${typeof x.pv === 'string' ? x.pv : ''} ${x.title} ${x.meaning}`,
+    })))));
+
+  const sections = [codesSec, ampSec, calSec, markSec, symSec];
+
+  // ---------- Kopf: Suche, Drucken, Zurücksetzen ----------
+  const nCustom = legendCustomCount(state);
+  const search = h('input.input.set-search.lgd-search', { type: 'search', placeholder: 'In der Legende suchen …  (z.B. Urlaub, rot, Notdienst, 🎂)', 'aria-label': 'In der Legende suchen', value: legendQuery, autocomplete: 'off' });
+  const count = h('span.set-search-count', { 'aria-live': 'polite' });
+  const empty = h('div.empty-hint.lgd-empty.lgd-hide', h('p', 'Nichts gefunden.'), h('p.muted', 'Versuch es z.B. mit „Urlaub“, „Ampel“, „Feiertag“ oder „Markierung“.'));
+  const applyFilter = () => {
+    legendQuery = search.value;
+    const words = norm(search.value).split(/\s+/).filter(Boolean);
+    let total = 0;
+    for (const sec of sections) {
+      let secN = 0;
+      for (const g of sec.querySelectorAll('.lgd-group')) {
+        let gn = 0;
+        for (const r of g.querySelectorAll('.lgd-row')) {
+          const hay = r.dataset.q + ' ' + sec.dataset.title;
+          const ok = words.every((w) => hay.includes(w));
+          r.classList.toggle('lgd-hide', !ok);
+          if (ok) gn++;
+        }
+        g.classList.toggle('lgd-hide', !gn);
+        secN += gn;
+      }
+      sec.classList.toggle('lgd-hide', !secN);
+      total += secN;
+    }
+    empty.classList.toggle('lgd-hide', total > 0);
+    count.textContent = words.length ? `${total} ${total === 1 ? 'Eintrag' : 'Einträge'}` : '';
+  };
+  search.addEventListener('input', applyFilter);
+  search.addEventListener('keydown', (e) => { if (e.key === 'Escape' && search.value) { e.stopPropagation(); search.value = ''; applyFilter(); } });
+
+  const jump = h('nav.lgd-jump', { 'aria-label': 'Abschnitte der Legende' },
+    [['codes', '🎨 Kürzel'], ['ampel', '🚦 Ampel'], ['kalender', '🗓️ Kalender'], ['markierungen', '🖍️ Markierungen'], ['symbole', '🔣 Symbole']].map(([id, l]) => h('button.btn.btn-small.btn-ghost', {
+      type: 'button', onclick: () => { if (legendQuery) { search.value = ''; applyFilter(); } document.getElementById('lgd-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    }, l)));
+
+  const toolbar = h('div.card.lgd-toolbar',
+    h('div.lgd-toolbar-row',
+      h('div.set-search-wrap.lgd-search-wrap', h('span.set-search-icon', { 'aria-hidden': 'true' }, '🔍'), search, count),
+      h('div.lgd-actions',
+        h('button.btn', { type: 'button', onclick: () => printLegend() }, '🖨 Legende drucken'),
+        h('button.btn', { type: 'button', disabled: readOnly || !nCustom, title: nCustom ? `${nCustom} angepasste Farbe(n)` : 'Alle Farben sind schon Standard', onclick: () => resetAllColors(ctx, nCustom) }, nCustom ? `↺ Alle Farben auf Standard (${nCustom})` : '↺ Alle Farben auf Standard'))),
+    jump,
+    h('p.set-explain.lgd-hint', readOnly ? 'Nur-Lesen: Du kannst die Legende ansehen und drucken, aber nichts ändern.'
+      : 'Tipp: Beim Ziehen im Farbwähler ändern sich Vorschau, Planer und Kalender sofort; gespeichert wird beim Loslassen. Jede Änderung lässt sich mit ↶ (Strg+Z) rückgängig machen.'));
+
+  const printHead = h('div.lgd-print-head', h('strong', 'Chef-Kalender – Legende aller Zeichen & Farben'), h('small', 'Stand ' + D.fmt(D.today())));
+  const wrap = h('div.lgd', printHead, readOnly ? readOnlyBanner() : null, toolbar, empty, sections);
+  wrap.addEventListener('focusin', (e) => { const k = e.target?.dataset?.lgk; legendFocus.key = k || ''; legendFocus.t = Date.now(); });
+  wrap.addEventListener('input', () => { legendFocus.t = Date.now(); });
+  wrap.addEventListener('change', () => { legendFocus.t = Date.now(); });
+  root.append(wrap);
+  applyFilter();
+
+  // Fokus nach dem Speichern (Neuzeichnen) wiederherstellen
+  if (legendFocus.key && Date.now() - legendFocus.t < 4000) {
+    const key = legendFocus.key;
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const el = [...wrap.querySelectorAll('[data-lgk]')].find((x) => x.dataset.lgk === key);
+      el?.focus({ preventScroll: true });
+    });
+  }
+}
+
+async function resetAllColors(ctx, n) {
+  if (!(await confirmDialog(`Alle ${n} angepassten Farben (Kürzel, Ampel, Kalender, Markierungen) auf den Standard zurücksetzen? Die Bezeichnungen bleiben erhalten. Rückgängig geht mit ↶ bzw. Strg+Z.`, { title: 'Alle Farben auf Standard', ok: 'Zurücksetzen' }))) return;
+  try {
+    ctx.store.update((s) => {
+      s.settings.appearance = { ...appearance(s), calendarColors: {}, statusColors: {} };
+      for (const c of s.codes) { const d = DEFAULT_CODES.find((x) => x.id === c.id); if (d) { c.color = d.color; c.text = d.text; } }
+      const list = Array.isArray(s.settings.markColors) && s.settings.markColors.length === 6 ? s.settings.markColors : DEFAULT_MARK_COLORS;
+      s.settings.markColors = list.map((m, i) => ({ ...m, id: DEFAULT_MARK_COLORS[i].id, color: DEFAULT_MARK_COLORS[i].color }));
+    }, 'Alle Farben auf Standard');
+  } finally { liveClear(); }
+  toast('Alle Farben stehen wieder auf Standard.', { type: 'success', timeout: 6000, action: { label: 'Rückgängig', run: () => ctx.store.undo() } });
+}
+
+function printLegend() {
+  const root = document.documentElement;
+  root.classList.add('lgd-print');
+  // Hochformat nur für die Legende (print.css stellt sonst A4 quer für den Planer ein)
+  const page = h('style#lgd-page', '@page { size: A4 portrait; margin: 10mm; }');
+  document.head.append(page);
+  const done = () => { root.classList.remove('lgd-print'); page.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  try { window.print(); } finally { setTimeout(done, 1500); }
 }
 
 // =====================================================================================

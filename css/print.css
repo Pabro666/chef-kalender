@@ -18,7 +18,7 @@ body { font-size: 10pt; }
 /* App-Hülle und Bedienelemente ausblenden */
 .topbar, .sidebar, .skip-link, .toast-host, .popover, .modal-backdrop, .backup-reminder,
 button, .btn, .icon-btn, select, input[type="search"], .no-print,
-.pl-bar, .pl-palette, .pl-legend, .pl-chips, .pl-titlebar h1 { display: none !important; }
+.pl-bar, .pl-cf, .pl-palette, .pl-legend, .pl-chips, .pl-titlebar h1 { display: none !important; }
 .layout, .layout.sidebar-collapsed { display: block !important; min-height: 0; }
 .main { padding: 0 !important; }
 .card { box-shadow: none !important; break-inside: avoid; }
