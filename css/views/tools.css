@@ -1,7 +1,8 @@
 /* Werkzeuge */
 .tools-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .tools-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-@media (max-width: 1100px) { .tools-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .tools-grid { grid-template-columns: minmax(0, 1fr); } }
+.tools-grid > * { min-width: 0; }
 .tools-card h2 { font-size: 1.15rem; }
 .tools-intro { color: var(--text-2); font-size: 13px; }
 .tools-note { font-size: 12.5px; background: var(--surface-2); border-left: 3px solid var(--gold); border-radius: var(--radius-s); padding: 6px 10px; }
@@ -54,3 +55,66 @@
 .tools-tile-icon { font-size: 22px; line-height: 1; }
 .tools-soon { position: absolute; top: 8px; right: 8px; font-size: 10.5px; }
 .tools-table .num, .tools-alltable .num { text-align: right; }
+
+/* „⚙ Anpassen“ und „So wird gerechnet“ */
+.tools-formula { font-size: 12.5px; color: var(--text-2); background: var(--surface-2); border-radius: var(--radius-s); padding: 7px 10px; margin-top: 12px; }
+.tools-formula strong { color: var(--text); }
+.tools-adjust { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface); }
+.tools-adjust > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; color: var(--text); list-style: none; display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+.tools-adjust > summary::-webkit-details-marker { display: none; }
+.tools-adjust > summary::after { content: '▸'; margin-left: auto; color: var(--muted); }
+.tools-adjust[open] > summary::after { content: '▾'; }
+.tools-adjust[open] > summary { border-bottom: 1px dashed var(--border-strong); }
+.tools-adjust-body { padding: 10px 12px 12px; }
+.tools-adjust-body h3 { margin: 6px 0 0; font-size: .95rem; }
+.tools-adjust-foot { justify-content: flex-end; margin-top: 10px; }
+.tools-short { width: 110px; }
+.tools-time { width: 118px; padding-left: 6px; padding-right: 4px; }
+.tools-flat { width: 108px; }
+
+/* Notdienst-Vergütung */
+.tools-duty { margin-top: 16px; }
+.tools-duty-warn { border-left-color: var(--st-relaxed); }
+.tools-duty-grid { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 18px; align-items: start; margin-top: 8px; }
+@media (max-width: 1599px) { .tools-duty-grid { grid-template-columns: minmax(0, 1fr); } .tools-duty-single { max-width: 760px; } }
+.tools-duty-grid > * { min-width: 0; }
+.tools-duty { min-width: 0; max-width: 100%; }
+.tools-duty-grid h3 { font-size: 1rem; margin-bottom: 6px; }
+.tools-duty-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.tools-hol { background: var(--c-holiday-soft); color: var(--text); }
+.tools-duty-parts tfoot th, .tools-duty-parts tfoot td { border-top: 2px solid var(--border-strong); padding-top: 5px; }
+.tools-muted-row td { color: var(--muted); }
+.tools-duty-ov td, .tools-duty-ov th { padding: 6px 9px; }
+.tools-duty-ov tbody th { text-transform: none; letter-spacing: 0; font-size: 13.5px; color: var(--text); background: transparent; position: static; white-space: nowrap; }
+.tools-duty-ovrow { cursor: pointer; }
+.tools-duty-ovrow:hover, .tools-duty-ovrow:focus-visible { background: var(--surface-2); outline: none; }
+.tools-duty-ov tbody tr:nth-last-child(-n+2) th { color: var(--st-under); }
+.tools-duty-ov .num, .tools-duty-parts .num { text-align: right; }
+.tools-duty-rules td, .tools-duty-rules th { padding: 4px 6px; }
+.tools-duty-rules tbody th { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text); background: transparent; position: static; white-space: nowrap; }
+.tools-hol-row th { color: var(--st-under) !important; }
+.tools-duty-globals { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.tools-transfer-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.tools-transfer-box h3 { font-size: .95rem; margin-bottom: 4px; }
+.tools-transfer-wrap { max-height: 50vh; overflow: auto; }
+.tools-print-head { display: none; }
+
+/* Mobil */
+@media (max-width: 600px) {
+  .tools-duty .card-head { flex-wrap: wrap; }
+  .tools-duty-ov td, .tools-duty-ov th { padding: 5px 6px; font-size: 12.5px; }
+  .tools-big { font-size: 1.5rem; }
+  .tools-duty-ov .tools-ovd { display: none; }
+  .tools-duty-ov td.nowrap { white-space: normal; }
+}
+
+/* Druck: nur die Notdienst-Übersicht */
+@media print {
+  body.print-tools-duty .page-title, body.print-tools-duty .tools-grid, body.print-tools-duty .tools-future,
+  body.print-tools-duty .tools-duty-single, body.print-tools-duty .tools-adjust, body.print-tools-duty .tools-transfer-box,
+  body.print-tools-duty .tools-intro, body.print-tools-duty .tools-duty .card-head, body.print-tools-duty .tools-duty-ovwrap + p { display: none !important; }
+  body.print-tools-duty .tools-duty-grid { display: block; }
+  body.print-tools-duty .tools-print-head { display: block !important; margin-bottom: 3mm; font-size: 12pt; }
+  body.print-tools-duty .tools-duty-ov { font-size: 10pt; }
+  body.print-tools-duty .tools-duty-ov .tools-ovd { display: table-cell !important; }
+}

@@ -152,10 +152,14 @@ export function formValues(root) {
 }
 
 // ---------- Popover-Menü ----------
+// Jedes Popover bekommt oben rechts ein kleines „✕“ (Schließen). Esc und Klick daneben schließen weiterhin.
+// onClose() wird beim Schließen (egal wie) einmal aufgerufen – z. B. um offene Eingaben zu speichern.
 let openPop = null;
-export function popover(anchor, content, { align = 'start' } = {}) {
+export function popover(anchor, content, { align = 'start', close = true, onClose = null } = {}) {
   closePopover();
-  const pop = h('div.popover', { role: 'menu' }, content);
+  const pop = h('div.popover' + (close ? '.has-close' : ''), { role: 'menu' },
+    close ? h('button.pop-close', { type: 'button', 'aria-label': 'Schließen', title: 'Schließen (Esc)', onclick: () => closePopover() }, '✕') : null,
+    content);
   document.body.appendChild(pop);
   const r = anchor.getBoundingClientRect();
   const pw = pop.offsetWidth, ph = pop.offsetHeight;
@@ -169,15 +173,18 @@ export function popover(anchor, content, { align = 'start' } = {}) {
   const off = (e) => { if (!pop.contains(e.target) && e.target !== anchor) closePopover(); };
   const key = (e) => { if (e.key === 'Escape') closePopover(); };
   setTimeout(() => { document.addEventListener('pointerdown', off, true); document.addEventListener('keydown', key); }, 0);
-  openPop = { pop, off, key };
+  openPop = { pop, off, key, onClose };
   return pop;
 }
+/** Nachträglich einen Schließen-Rückruf für das offene Popover setzen */
+export function onPopoverClose(pop, fn) { if (openPop?.pop === pop) openPop.onClose = fn; }
 export function closePopover() {
   if (!openPop) return;
-  document.removeEventListener('pointerdown', openPop.off, true);
-  document.removeEventListener('keydown', openPop.key);
-  openPop.pop.remove();
+  const p = openPop;
   openPop = null;
+  document.removeEventListener('pointerdown', p.off, true);
+  document.removeEventListener('keydown', p.key);
+  try { p.onClose?.(); } finally { p.pop.remove(); }
 }
 
 /** Datei herunterladen */

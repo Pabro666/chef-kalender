@@ -1377,7 +1377,7 @@ const LG_SYMBOLS = [
   { group: 'Im Planer', items: [
     { pv: () => h('span.lgd-cell', h('span.code-chip.code-small.code-planned', 't')), title: 'Gestricheltes Kürzel', meaning: 'Steht so im Wochenplan der Person – noch nicht fest eingetragen, zählt aber für die Besetzung.' },
     { pv: (st) => lgCodeCell(st, '?'), title: 'Gepunktet unterstrichen', meaning: 'Urlaubsantrag („?“) – noch nicht genehmigt.' },
-    { pv: () => h('span.lgd-cell', h('b.lgd-hr.lgd-hr-pos', '+1,5'), 't'), title: 'Stunden-Badge oben rechts', meaning: 'Plus- oder Minusstunden an diesem Tag (grün = Überstunden, rot = Minusstunden). Eintragen mit einer Ziffer oder „± Stunden / Notiz“.' },
+    { pv: () => h('span.lgd-cell', h('b.lgd-hr.lgd-hr-pos', '+1,5'), 't'), title: 'Stunden-Badge oben rechts', meaning: 'Plus- oder Minusstunden an diesem Tag (grün = Überstunden, rot = Minusstunden). Eintragen: Feld anklicken → „Über-/Minusstunden“ oder einfach eine Ziffer bzw. „−“ tippen.' },
     { pv: () => h('span.lgd-cell', h('i.lgd-nt'), 't'), title: 'Goldenes Dreieck oben links', meaning: 'Notiz zu dieser Person an diesem Tag – Maus darauf zeigt den Text.' },
     { pv: () => h('span.lgd-cell.lgd-cell-dt', 't'), title: 'Farbiger Balken unten', meaning: 'Die Person hat an diesem Tag Notdienst.' },
     { pv: () => h('span.lgd-cell.lgd-cell-conf', 'u'), title: 'Roter Rahmen', meaning: 'Konflikt: zum Notdienst eingeteilt, aber abwesend (⚠ im Tooltip).' },

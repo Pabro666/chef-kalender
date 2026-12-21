@@ -69,3 +69,9 @@ Auf PC 1 exportieren (oder die Sicherungsdatei nutzen), auf PC 2 die App öffnen
 - Nach einem Neustart von Edge kann einmal „✔ Zugriff erlauben“ nötig sein (Browser-Regel). Bietet Edge „Bei jedem Besuch zulassen“ an, das wählen.
 - Wurde die Datei an einem anderen PC geändert, lädt der Chef-Kalender den neuen Stand beim Öffnen automatisch. Gibt es einen Konflikt, fragt er, welche Version gelten soll.
 - Ordner ändern: Einstellungen → Daten & Sicherung → „Anderen Datenordner wählen …“.
+
+## 9. Über-/Minusstunden, Konten, Werkzeuge
+
+- **Über-/Minusstunden:** Im Planer Feld (Person + Tag) anklicken → Bereich „Über-/Minusstunden“: frei eintippen (`1h`, `30 min`, `0,5h`, `15 min`, `1:30`, `-45 min`) oder Schnellknöpfe. Oder im Planer einfach eine Ziffer bzw. „−“ tippen. Darunter eine Notiz zu Person & Tag. Jedes Fenster schließt mit ✕.
+- **Urlaub & Konten:** Übersicht aller Mitarbeiter (Resturlaub, Stundensaldo). Klick auf eine Person → genaue Auflistung jeder Über-/Minusstunde und jedes Urlaubstages mit laufendem Saldo, Korrekturen (Auszahlung, Freizeitausgleich, Übertrag), Drucken mit Unterschriftszeile, CSV für Excel.
+- **Werkzeuge:** Jeder Rechner hat „⚙ Anpassen“. Neu: **Notdienst-Vergütung** mit Übersicht je Wochentag und Feiertag. Die Startwerte sind Beispiele – bitte an Tarif/Arbeitsvertrag anpassen.

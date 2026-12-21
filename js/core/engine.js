@@ -303,7 +303,7 @@ export function accounts(state, st, year, asOf = D.today()) {
   for (const x of state.overtimeExtra || []) {
     if (x.staffId === st.id && String(x.date || '').startsWith(prefix)) {
       res.overtimeExtra += Number(x.hours) || 0;
-      res.overtimeList.push({ iso: x.date, hours: Number(x.hours) || 0, note: x.note || '', source: 'sonder', id: x.id });
+      res.overtimeList.push({ iso: x.date, hours: Number(x.hours) || 0, note: x.note || '', source: 'sonder', id: x.id, kind: extraKind(x) });
     }
   }
   if (state.settings.dutyCreditsOvertime) {
@@ -325,9 +325,130 @@ export function accounts(state, st, year, asOf = D.today()) {
   res.vacAvailable = res.entitlement + res.carryOver;
   res.vacRemaining = res.vacAvailable - res.vacTotal; // Excel: Anspruch − genommen + Resturlaub Vorjahr
   res.vacRemainingIfApproved = res.vacRemaining - res.vacRequested;
-  res.overtime = res.overtimeCalendar + res.overtimeExtra + res.overtimeDuty;
+  // Automatischer Übertrag aus dem Vorjahr (nur wenn eingeschaltet und kein eigener Übertrag gebucht ist)
+  res.overtimeCarryAuto = autoCarry(state, st, year);
+  if (res.overtimeCarryAuto) res.overtimeList.unshift({ iso: `${year}-01-01`, hours: res.overtimeCarryAuto, note: `Saldo Ende ${year - 1} (automatisch)`, source: 'uebertrag-auto', kind: 'uebertrag' });
+  res.overtime = res.overtimeCalendar + res.overtimeExtra + res.overtimeDuty + res.overtimeCarryAuto;
   c.accounts.set(key, res);
   return res;
+}
+
+// ---------- Stundenkonto (Buchungsliste) ----------
+/**
+ * Arten von Stunden-Buchungen. Bei Sondereintragungen (state.overtimeExtra[].kind) ist `hours` immer die
+ * WIRKUNG auf den Saldo (Auszahlung/Abbau werden negativ gespeichert).
+ */
+export const LEDGER_KINDS = {
+  plus: { label: 'Überstunde', short: '+', manual: false },
+  minus: { label: 'Minusstunde', short: '−', manual: false },
+  notdienst: { label: 'Notdienst', short: 'ND', manual: false },
+  korrektur: { label: 'Korrektur', short: 'K', manual: true, sign: 0, hint: 'Plus oder Minus, wie eingegeben' },
+  auszahlung: { label: 'Auszahlung', short: 'A', manual: true, sign: -1, hint: 'ausgezahlte Stunden – werden abgezogen' },
+  abbau: { label: 'Freizeitausgleich', short: 'F', manual: true, sign: -1, hint: 'Abbau durch freie Zeit – wird abgezogen' },
+  uebertrag: { label: 'Übertrag Vorjahr', short: 'Ü', manual: true, sign: 0, hint: 'Saldo aus dem Vorjahr (Plus oder Minus)' },
+};
+
+/** Art einer Sondereintragung (alte Einträge ohne `kind`: Jahresabschluss-Überträge → 'uebertrag', sonst 'korrektur') */
+export function extraKind(x) {
+  if (x && LEDGER_KINDS[x.kind]?.manual) return x.kind;
+  return x && x.transfer !== undefined && x.transfer !== null ? 'uebertrag' : 'korrektur';
+}
+
+/** Frühestes Jahr, in dem die Person Stunden-Daten hat (Grenze für den automatischen Übertrag) */
+function firstHoursYear(state, st) {
+  let min = Infinity;
+  for (const [iso, e] of Object.entries(state.entries?.[st.id] || {})) if (Number(e?.hours)) min = Math.min(min, Number(iso.slice(0, 4)));
+  for (const x of state.overtimeExtra || []) if (x.staffId === st.id && x.date) min = Math.min(min, Number(String(x.date).slice(0, 4)));
+  if (state.settings?.dutyCreditsOvertime) {
+    for (const d of state.duties || []) if (d.date && (d.apoId === st.id || d.ptaId === st.id || d.driverId === st.id)) min = Math.min(min, Number(String(d.date).slice(0, 4)));
+  }
+  return min;
+}
+
+/**
+ * Automatischer Übertrag für `year` = Saldo am 31.12. des Vorjahres.
+ * Nur aktiv bei settings.overtimeAutoCarry === true UND wenn im Jahr noch keine Übertrag-Buchung
+ * (overtimeExtra mit kind 'uebertrag' bzw. aus dem Jahresabschluss) existiert – so wird nie doppelt gezählt.
+ * Rekursiv: der Vorjahres-Saldo enthält seinerseits den Übertrag aus dem Jahr davor.
+ */
+export function autoCarry(state, st, year) {
+  if (!state.settings?.overtimeAutoCarry) return 0;
+  const prefix = String(year);
+  const explicit = (state.overtimeExtra || []).some((x) => x.staffId === st.id && String(x.date || '').startsWith(prefix) && extraKind(x) === 'uebertrag');
+  if (explicit) return 0;
+  if (year - 1 < firstHoursYear(state, st)) return 0;
+  const prev = accounts(state, st, year - 1, `${year - 1}-12-31`).overtime;
+  return Math.round(prev * 10000) / 10000;
+}
+
+/**
+ * Stundenkonto eines Jahres: alle Buchungen chronologisch mit laufendem Saldo.
+ * @returns {{year, rows:[{iso, weekday, kind, label, hours, note, source, id?, balance}], carry, plus, minus, duty,
+ *   correction, payout, reduce, plusTotal, minusTotal, balance, balanceAsOf, byKind, byMonth:number[12]}}
+ *   plus/minus = im Planer eingetragene Über-/Minusstunden (minus ist negativ); plusTotal/minusTotal = alle
+ *   positiven/negativen Buchungen ohne Übertrag. balance entspricht accounts().overtime.
+ */
+export function ledger(state, st, year, asOf = D.today()) {
+  const a = accounts(state, st, year, asOf);
+  const rows = a.overtimeList.map((o) => {
+    let kind;
+    if (o.source === 'kalender') kind = o.hours >= 0 ? 'plus' : 'minus';
+    else if (o.source === 'notdienst') kind = 'notdienst';
+    else kind = o.kind || 'korrektur';
+    return { iso: o.iso, weekday: D.weekday(o.iso), kind, label: LEDGER_KINDS[kind].label, hours: o.hours, note: o.note || '', source: o.source, id: o.id || null };
+  });
+  // Übertrag zuerst, sonst nach Datum (stabil)
+  const order = (r) => (r.kind === 'uebertrag' ? 0 : 1);
+  rows.sort((x, y) => x.iso.localeCompare(y.iso) || order(x) - order(y));
+  const byKind = Object.fromEntries(Object.keys(LEDGER_KINDS).map((k) => [k, 0]));
+  const byMonth = Array(12).fill(0);
+  let run = 0, plusTotal = 0, minusTotal = 0, balanceAsOf = 0;
+  for (const r of rows) {
+    run = Math.round((run + r.hours) * 10000) / 10000;
+    r.balance = run;
+    byKind[r.kind] += r.hours;
+    byMonth[D.ymd(r.iso).m - 1] += r.hours;
+    if (r.kind !== 'uebertrag') { if (r.hours > 0) plusTotal += r.hours; else minusTotal += r.hours; }
+    if (r.iso <= asOf) balanceAsOf = run;
+  }
+  return {
+    year, rows,
+    carry: byKind.uebertrag, carryAuto: a.overtimeCarryAuto,
+    plus: byKind.plus, minus: byKind.minus, duty: byKind.notdienst,
+    correction: byKind.korrektur, payout: byKind.auszahlung, reduce: byKind.abbau,
+    plusTotal, minusTotal, balance: run, balanceAsOf, byKind, byMonth,
+  };
+}
+
+/**
+ * Urlaubskonto: jede Urlaubsbuchung mit Status und laufendem Rest; zusätzlich zusammenhängende Zeiträume.
+ * Anfragen (?) und „ohne Berechnung“ (ul) verändern den Rest nicht.
+ * @returns {{available, days:[{iso, weekday, code, value, status:'taken'|'planned'|'request'|'unpaid', rest}],
+ *   periods:[{from, to, days, count, status, codes:[], rest}]}}
+ */
+export function vacationLedger(state, st, year, asOf = D.today()) {
+  const a = accounts(state, st, year, asOf);
+  let rest = a.vacAvailable;
+  const days = a.vacationList.map((v) => {
+    const status = v.request ? 'request' : v.code === 'ul' ? 'unpaid' : v.iso <= asOf ? 'taken' : 'planned';
+    if (status === 'taken' || status === 'planned') rest = Math.round((rest - v.value) * 1000) / 1000;
+    return { iso: v.iso, weekday: D.weekday(v.iso), code: v.code, value: status === 'unpaid' || status === 'request' ? (status === 'request' ? v.value : 0) : v.value, status, rest };
+  });
+  // Zeiträume: gleicher Status, Lücken nur über Sonntage, arbeitsfreie Tage laut Plan oder geschlossene Feiertage (max. 4 Tage)
+  const periods = [];
+  for (const d of days) {
+    const last = periods[periods.length - 1];
+    if (last && last.status === d.status) {
+      const gap = D.range(D.addDays(last.to, 1), D.addDays(d.iso, -1));
+      if (gap.length <= 4 && gap.every((g) => D.weekday(g) === 6 || !plannedCode(state, st, g) || isClosedHoliday(state, g))) {
+        last.to = d.iso; last.days += d.value; last.count++; last.rest = d.rest;
+        if (!last.codes.includes(d.code)) last.codes.push(d.code);
+        continue;
+      }
+    }
+    periods.push({ from: d.iso, to: d.iso, days: d.value, count: 1, status: d.status, codes: [d.code], rest: d.rest });
+  }
+  return { available: a.vacAvailable, days, periods };
 }
 
 // ---------- Tagesinformationen ----------

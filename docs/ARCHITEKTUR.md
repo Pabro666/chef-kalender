@@ -106,3 +106,27 @@ Siehe `docs/EXCEL-ABGLEICH.md` (jede Excel-Funktion → Stelle in der App, inkl.
 - `entries[staffId][iso].mark` – Markierung Person+Tag, Wert = id aus `settings.markColors` (6 Einträge `{id:'m1'..'m6', color, label}`). `engine.markFor(state, staffId, iso)` → `{id,color,label}|null`. Ein Eintrag kann NUR eine Markierung haben (ohne Code) – „Eintrag löschen“ (Code entfernen) darf die Markierung nicht entfernen und umgekehrt.
 - `settings.appearance` – `{preset, primary, accent, fontScale, density, calendarColors{'--c-…':hex}, statusColors{'--st-…':hex}}`; `app.js applyTheme()` setzt daraus CSS-Variablen (`THEME_PRESETS`, `CALENDAR_COLOR_VARS`, `STATUS_COLOR_VARS` in model.js). Neue Variable `--c-daynote` (Tagesinfo).
 - `settings.security` – `{autoLockMinutes, lockOnStart}` (keine Geheimnisse!). Passwort/Verschlüsselung: siehe `js/core/crypto.js` und `store.security`.
+
+## Werkzeuge: anpassbare Rechner und Notdienst-Vergütung (Dezember 2026)
+- Jeder Rechner in `js/views/tools.js` hat „⚙ Anpassen“ (aufklappbar, mit „↺ Standard“) und eine Zeile „So wird gerechnet: …“.
+  Gespeichert in `settings.tools` (`DEFAULT_TOOL_SETTINGS`, `normalizeToolSettings` in model.js):
+  `cash {tolerance, countMode:'round'|'floor'}`, `vacation {base, basisDays, dpw, prorate}`, `date {saturday, holidays:'closed'|'legal'|'none', inclusive}`.
+  Weiterverwendet: `settings.cashScale`/`coinScale` (Gewichte), `settings.vacationRounding` (gilt auch für die Urlaubskonten).
+- Notdienst-Vergütung: Regeln in `settings.dutyComp` (`DEFAULT_DUTY_COMP`, `normalizeDutyComp`; **Beispielwerte**, keine Tarifauskunft):
+  `{standbyPct, night{from,to,pct}, satPct, sunPct, holPct, stack:'max'|'sum', surchargeStandby, rounding:'n15'|'u15'|'d15'|'n30'|'u30'|'d30'|'none',
+  days[0..6] (Start Mo..So): {start, end, openFrom, openTo, standbyFrom, standbyTo, flat}, holiday:{start, end, standbyFrom, standbyTo, flat}}`.
+- Rechenkern `js/core/dutycomp.js` (rein, Tests: `tests/dutycomp.test.js`): `dutyCredit(rules, {startIso|weekday, isHoliday, nextIsHoliday})`
+  → `{hours, raw, flat, rowKey, start, end, segments, parts:[{label, detail, hours}], totals}`; `dutyCreditForDate(rules, iso, settings)` erkennt
+  Feiertage am Start- und Folgetag über `holidays.specialDays` (nur geschlossene); `dutyOverview(rules)` = Mo→Di … So→Mo, Feiertag, Vortag Feiertag.
+  Minutengenau: Öffnungszeit des jeweiligen Kalendertags zählt nicht (an Feiertagen keine), Bereitschaftsfenster × standbyPct, sonst aktiv 100 %,
+  Zuschläge (Nacht/Sa/So/Feiertag) auf aktive Zeit (optional auch Bereitschaft), dann Rundung; Pauschale ersetzt die Berechnung.
+- „Als Stunden-Gutschrift nutzen“ schreibt nach Vorschau + Bestätigung `duties[].hours` für Notdienste des Jahres ohne eigene Stunden (per `store.update`).
+
+## Erweiterung (Dezember 2026): Stundenkonto in „Urlaub & Konten“
+- `overtimeExtra[].kind` – `'korrektur'|'auszahlung'|'abbau'|'uebertrag'`; `hours` ist immer die Wirkung auf den Saldo
+  (Auszahlung/Freizeitausgleich negativ gespeichert). Alte Einträge ohne `kind`: mit `transfer` → Übertrag, sonst Korrektur (`engine.extraKind`).
+- `settings.overtimeAutoCarry` (Standard aus) – Saldo am 31.12. des Vorjahres wird automatisch als Übertrag gezählt
+  (`engine.autoCarry`), aber nur, wenn im Jahr KEIN eigener Übertrag gebucht ist (nie doppelt). `accounts().overtimeCarryAuto` enthält ihn, `accounts().overtime` schließt ihn ein.
+- `engine.ledger(state, st, year, asOf)` → `{rows:[{iso, weekday, kind, label, hours, note, source, id, balance}], carry, plus, minus, duty, correction, payout, reduce, plusTotal, minusTotal, balance, balanceAsOf, byKind, byMonth}` – `balance === accounts().overtime`.
+- `engine.vacationLedger(state, st, year, asOf)` → `{available, days:[{iso, code, value, status:'taken'|'planned'|'request'|'unpaid', rest}], periods:[{from, to, days, count, status, codes, rest}]}`.
+- `engine.LEDGER_KINDS` – Bezeichnungen der Buchungsarten.

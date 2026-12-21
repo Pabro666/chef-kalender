@@ -276,7 +276,7 @@ function showHelp() {
       h('table.mini-table', h('tbody',
         [['Strg + Z', 'Rückgängig'], ['Strg + Y', 'Wiederholen'], ['g dann ü/p/k/b/m/u/n/t/e', 'Gehe zu Übersicht / Planer / Kalender / Besetzung / Mitarbeiter / Urlaub & Konten / Notdienste / Termine / Einstellungen'],
           ['← →', 'Im Planer/Kalender: vorheriger/nächster Monat'],
-          ['Planer: Buchstabe', 'Kürzel in markierte Zelle setzen (u, k, kv, ?, …)'], ['Planer: Ziffer / +', 'Stunden eintragen'],
+          ['Planer: Buchstabe', 'Kürzel in markierte Zelle setzen (u, k, kv, ?, …)'], ['Planer: Ziffer / + / −', 'Über-/Minusstunden eintragen (z. B. 30 min, 1h, -1:15)'],
           ['Planer: Entf', 'Eintrag löschen (Plan gilt wieder)'], ['Planer: Enter', 'Kürzel-Auswahl öffnen'], ['Planer: Bild ↑/↓', 'Monat wechseln'],
           ['Kalender: H', 'Zu heute springen'], ['Esc', 'Dialog schließen']].map(([k, v]) => h('tr', h('td', h('kbd', k)), h('td', v))))),
       h('h3', 'So funktioniert es'),

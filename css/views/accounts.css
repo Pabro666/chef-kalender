@@ -114,3 +114,146 @@
 .acc-view a:not(.btn) { color: var(--text-2); text-decoration-color: var(--border-strong); }
 .acc-view a:not(.btn):hover { color: var(--text); }
 @media (max-width: 900px) { .acc-lists { grid-template-columns: 1fr; } }
+
+/* ===== Stundenkonto & genaue Auflistung (Dez. 2026) ===== */
+.acc-view .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.acc-low { color: var(--st-relaxed); font-weight: 700; }
+.acc-bal { display: inline-block; padding: 1px 8px; border-radius: 99px; font-weight: 700; white-space: nowrap; background: var(--surface-3); }
+.acc-bal.acc-plus { background: var(--st-over-bg); }
+.acc-bal.acc-minus { background: var(--st-under-bg); }
+.acc-table .acc-col-bal, .acc-table .acc-col-rest { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+.acc-group-row th { padding: 4px 7px !important; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 0; }
+.acc-group { text-align: center !important; border-left: 2px solid var(--border-strong); }
+.acc-group-u { background: color-mix(in srgb, var(--st-over) 10%, transparent); }
+.acc-group-s { background: color-mix(in srgb, var(--c-duty, #f59e0b) 14%, transparent); }
+.acc-tablebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.acc-tablebar-hint { font-size: 12.5px; }
+
+/* Umschalter */
+.acc-toggle { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; flex: none; }
+.acc-toggle button { all: unset; cursor: pointer; padding: 5px 12px; font-size: 13px; color: var(--text-2); background: var(--surface); }
+.acc-toggle button + button { border-left: 1px solid var(--border-strong); }
+.acc-toggle button:hover { background: var(--surface-2); color: var(--text); }
+.acc-toggle button.on { background: var(--navy); color: #fff; font-weight: 600; }
+.acc-toggle button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* Kachelgruppen */
+.acc-tilegroups { display: grid; grid-template-columns: 5fr 4fr 1.3fr; gap: 12px; align-items: stretch; }
+.acc-tg { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.acc-tg h3 { margin: 0; font-size: 14px; }
+.acc-tg .stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.acc-tg .stat { flex: 1 1 90px; min-width: 0; }
+.acc-tg .stat-value { white-space: nowrap; font-size: clamp(16px, 2vw, 22px); }
+.acc-tg small { font-size: 12px; }
+
+/* Aufschlüsselung Saldo */
+.acc-breakdown { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin: 4px 0 10px; }
+.acc-bd { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
+.acc-bd small { color: var(--muted); font-size: 11.5px; }
+.acc-bd b { white-space: nowrap; }
+.acc-bd .acc-op { font-style: normal; font-weight: 700; color: var(--muted); margin-right: 2px; }
+.acc-bd-sum { border: 2px solid var(--border-strong); background: var(--surface); }
+.acc-plus { color: var(--st-over); }
+.acc-minus { color: var(--st-under); }
+
+/* Stundenkonto */
+.acc-ot .card-head { flex-wrap: wrap; gap: 8px; }
+.acc-ot-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.acc-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 8px; }
+.acc-month-sel { width: auto; min-width: 140px; padding-top: 4px; padding-bottom: 4px; }
+.acc-autocarry { font-size: 13px; margin-left: auto; }
+.acc-ledger td, .acc-vac td { padding: 5px 6px; vertical-align: middle; }
+.acc-ledger tfoot td, .acc-vac tfoot td { border-top: 2px solid var(--border-strong); background: var(--surface-2); }
+.acc-kind { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 99px; white-space: nowrap; background: var(--surface-3); color: var(--text); }
+.acc-k-plus .acc-kind, .acc-kind.acc-k-plus { background: var(--st-over-bg); }
+.acc-kind.acc-k-minus { background: var(--st-under-bg); }
+.acc-kind.acc-k-duty { background: var(--c-duty-soft); }
+.acc-kind.acc-k-corr { background: color-mix(in srgb, var(--gold, #c9a227) 28%, var(--surface)); }
+.acc-kind.acc-k-pay { background: color-mix(in srgb, var(--st-under) 18%, var(--surface)); }
+.acc-kind.acc-k-reduce { background: color-mix(in srgb, var(--st-relaxed) 20%, var(--surface)); }
+.acc-kind.acc-k-carry { background: color-mix(in srgb, var(--focus, #3b82f6) 20%, var(--surface)); }
+.acc-k-row-carry td { background: color-mix(in srgb, var(--surface-2) 80%, transparent); }
+.acc-actions { text-align: right; }
+.acc-actions a { font-size: 12.5px; }
+.acc-hint-top { margin: 0 0 8px; }
+.acc-pill-taken { background: var(--st-over-bg); }
+.acc-pill-planned { background: color-mix(in srgb, var(--st-over) 14%, var(--surface)); }
+.acc-pill-request { background: var(--c-custom-soft); }
+.acc-pill-unpaid { background: var(--surface-3); }
+.acc-vac td .code-chip, .acc-vac td .chip { margin-right: 2px; }
+.acc-scroll { max-height: 520px; }
+
+/* Buchungsdialog */
+.acc-book-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.acc-preview { margin: 0; font-weight: 600; }
+
+@media (max-width: 1000px) {
+  .acc-tilegroups { grid-template-columns: 1fr 1fr; }
+  .acc-tg-sick { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .acc-tilegroups { grid-template-columns: 1fr; }
+  .acc-tg .stat { flex: 1 1 70px; padding: 6px 8px; }
+  .acc-tg .stat-label { font-size: 11px; }
+  .acc-hide-s { display: none; }
+  .acc-autocarry { margin-left: 0; }
+  .acc-ledger, .acc-vac { font-size: 12.5px; }
+  .acc-ledger .acc-note { min-width: 90px; }
+  .acc-bd { padding: 3px 7px; }
+  .acc-detail-nav .btn-ghost { padding-left: 6px; padding-right: 6px; }
+}
+
+/* Druckblatt „Stundenkonto Name – Jahr“ (nur beim Drucken sichtbar) */
+.acc-sheet { display: none; }
+@media print {
+  body.print-acc-sheet .acc-view > :not(.acc-sheet) { display: none !important; }
+  body.print-acc-sheet .acc-view { display: block !important; width: auto !important; max-width: none !important; }
+  body.print-acc-sheet .acc-sheet { display: block !important; font-size: 10pt; color: #000; width: auto; max-width: 100%; }
+  body.print-konten .acc-tablebar, body.print-konten .acc-foot { display: none !important; }
+  .acc-sheet-head { border-bottom: 1.5pt solid #1b2a4a; padding-bottom: 2mm; margin-bottom: 4mm; }
+  .acc-sheet-head h1 { font-size: 16pt; margin: 0 0 1mm; }
+  .acc-sheet-head div { display: flex; justify-content: space-between; font-size: 10pt; color: #333; }
+  .acc-sheet h2 { font-size: 12pt; margin: 5mm 0 2mm; }
+  .acc-sheet .acc-breakdown { margin: 0 0 3mm; gap: 2mm; }
+  .acc-sheet .acc-bd { background: #fff; border: 1px solid #999; padding: 1mm 2mm; }
+  .acc-sheet .acc-plus { color: #0a5a2a; }
+  .acc-sheet .acc-minus { color: #a00; }
+  .acc-sheet-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+  .acc-sheet-table th, .acc-sheet-table td { border: 0.5pt solid #999; padding: 1mm 1.5mm; text-align: left; vertical-align: top; }
+  .acc-sheet-table th { background: #eef0f4; }
+  .acc-sheet-table .num { text-align: right; white-space: nowrap; }
+  .acc-sheet-table tr { break-inside: avoid; }
+  .acc-sheet-table thead { display: table-header-group; }
+  .acc-sheet-table tfoot td { border-top: 1.2pt solid #000; }
+  .acc-sheet-sick { font-size: 9.5pt; }
+  .acc-sheet-confirm { margin-top: 8mm; font-size: 9.5pt; }
+  .acc-sign { display: grid; grid-template-columns: 1fr 1.3fr 1.3fr; gap: 8mm; margin-top: 14mm; break-inside: avoid; }
+  .acc-sign div { display: flex; flex-direction: column; gap: 1mm; }
+  .acc-sign-line { display: block; border-bottom: 0.8pt solid #000; height: 10mm; }
+  .acc-sign small { font-size: 8.5pt; color: #333; }
+}
+.acc-more summary { cursor: pointer; color: var(--text-2); font-size: 13px; margin-top: 4px; }
+.acc-more ul { margin-top: 4px !important; }
+.acc-stats .stat-value { white-space: nowrap; font-size: clamp(15px, 1.25vw, 24px); }
+.acc-tg-hours .stat-value { font-size: clamp(15px, 1.3vw, 20px); }
+.acc-ledger .acc-note { width: 40%; }
+.acc-table.acc-show- td, .acc-table:not(.acc-show-urlaub):not(.acc-show-stunden) td { padding: 7px 5px; }
+.acc-table:not(.acc-show-urlaub):not(.acc-show-stunden) .acc-hours { font-size: 12.5px; }
+.acc-note-m { display: none; }
+@media (max-width: 640px) {
+  .acc-ledger th:nth-child(2), .acc-ledger td:nth-child(2), .acc-ledger th:nth-child(5), .acc-ledger td.acc-note { display: none; }
+  .acc-note-m { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; overflow-wrap: anywhere; }
+  .acc-ledger tfoot td[colspan="3"] { white-space: nowrap; }
+}
+@media (max-width: 640px) {
+  .acc-y { display: none; }
+  .acc-ledger td, .acc-ledger th { padding: 5px 3px; }
+  .acc-ledger .acc-hours { white-space: normal; }
+}
+[data-theme="dark"] .acc-toggle button.on { background: var(--gold); color: #1b1300; }
+@media (prefers-color-scheme: dark) { [data-theme="auto"] .acc-toggle button.on { background: var(--gold); color: #1b1300; } }
+@media (max-width: 700px) {
+  .acc-table tbody td.acc-name, .acc-table thead tr:last-child th:first-child, .acc-table tfoot td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--border); }
+  .acc-table tfoot td:first-child { background: var(--surface-2); }
+  .acc-name small { display: none; }
+}

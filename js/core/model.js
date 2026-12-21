@@ -73,6 +73,49 @@ export const DEFAULT_DUTY_TYPES = [
   { id: 'so_komplett', label: 'So komplett', days: [6], hours: 19 },
 ];
 
+/**
+ * Notdienst-Vergütung (Werkzeuge → Notdienst-Rechner): Regeln, wie viele Stunden ein Notdienst gutgeschrieben bekommt.
+ * BEISPIELWERTE – keine Tarif- oder Rechtsauskunft. Bitte an Tarif/Arbeitsvertrag anpassen (alles in der App änderbar).
+ * days[0..6] = Notdienst BEGINNT an Mo..So; open* = Öffnungszeit dieses Wochentags (zählt nicht, '' = geschlossen);
+ * standby* = Zeitfenster, in dem nur Bereitschaft ist (über Mitternacht möglich); flat = Pauschale in Stunden statt Berechnung (null = rechnen).
+ * holiday = Notdienst beginnt an einem Feiertag (Öffnungszeit entfällt). Liegt der Folgetag auf einem Feiertag, entfällt dessen Öffnungszeit.
+ * rounding: none | n15 | u15 | d15 | n30 | u30 | d30 (n = kaufmännisch, u = auf, d = ab). stack: max (nur höchster Zuschlag) | sum (addieren).
+ */
+const dutyDay = (openFrom, openTo) => ({ start: '09:00', end: '09:00', openFrom, openTo, standbyFrom: '22:00', standbyTo: '09:00', flat: null });
+export const DEFAULT_DUTY_COMP = {
+  standbyPct: 50, // Bereitschaft zählt zu …%
+  night: { from: '20:00', to: '06:00', pct: 25 },
+  satPct: 0, sunPct: 25, holPct: 50,
+  stack: 'max',
+  surchargeStandby: false, // Zuschläge auch auf Bereitschaftszeit?
+  rounding: 'n15',
+  days: [dutyDay('08:30', '18:30'), dutyDay('08:30', '18:30'), dutyDay('08:30', '13:00'), dutyDay('08:30', '18:30'), dutyDay('08:30', '18:30'), dutyDay('08:30', '13:00'), dutyDay('', '')],
+  holiday: { start: '09:00', end: '09:00', standbyFrom: '22:00', standbyTo: '09:00', flat: null },
+};
+
+/** Einstellungen der Werkzeug-Rechner (Kasse-Waage-Gewichte liegen weiter in settings.cashScale/coinScale, Urlaubs-Rundung in settings.vacationRounding) */
+export const DEFAULT_TOOL_SETTINGS = {
+  cash: { tolerance: 0.25, countMode: 'round' }, // Warnung ab ±Stück; round | floor
+  vacation: { base: 34, basisDays: 6, dpw: 5, prorate: true }, // Grundanspruch bei basisDays-Tage-Woche; anteilig 1/12 je vollem Monat
+  date: { saturday: true, holidays: 'closed', inclusive: false }, // holidays: closed (geschlossene Feiertage abziehen) | legal (nur gesetzliche) | none
+};
+
+/** Notdienst-Regeln mit Standardwerten auffüllen (für migrate und den Rechner) */
+export function normalizeDutyComp(x) {
+  const d = structuredClone(DEFAULT_DUTY_COMP);
+  if (!x || typeof x !== 'object') return d;
+  const out = { ...d, ...x, night: { ...d.night, ...(x.night || {}) }, holiday: { ...d.holiday, ...(x.holiday || {}) } };
+  out.days = d.days.map((def, i) => ({ ...def, ...((Array.isArray(x.days) && x.days[i]) || {}) }));
+  return out;
+}
+
+/** Werkzeug-Einstellungen mit Standardwerten auffüllen */
+export function normalizeToolSettings(x) {
+  const d = structuredClone(DEFAULT_TOOL_SETTINGS);
+  const o = x && typeof x === 'object' ? x : {};
+  return { ...o, cash: { ...d.cash, ...(o.cash || {}) }, vacation: { ...d.vacation, ...(o.vacation || {}) }, date: { ...d.date, ...(o.date || {}) } };
+}
+
 /** 6 Markierungsfarben (Person + Tag). id bleibt fest, Farbe/Bezeichnung änderbar. */
 export const DEFAULT_MARK_COLORS = [
   { id: 'm1', color: '#ef4444', label: 'Wichtig' },
@@ -171,6 +214,9 @@ export function emptyState() {
       appearance: { preset: 'navy', primary: '', accent: '', fontScale: 1, density: 'normal', calendarColors: {}, statusColors: {} },
       // Sicherheit (nur Einstellungen, niemals Passwörter!)
       security: { autoLockMinutes: 15, lockOnStart: true },
+      // Notdienst-Vergütung (Beispielwerte, siehe DEFAULT_DUTY_COMP) und Einstellungen der Werkzeug-Rechner
+      dutyComp: structuredClone(DEFAULT_DUTY_COMP),
+      tools: structuredClone(DEFAULT_TOOL_SETTINGS),
     },
     pharmacies: [{ ...DEFAULT_PHARMACY }],
     roles: DEFAULT_ROLES.map((r) => ({ ...r })),
@@ -222,6 +268,8 @@ export function migrate(s) {
   out.dayNotes = out.dayNotes || {};
   out.settings.appearance = { ...base.settings.appearance, ...(out.settings.appearance || {}) };
   out.settings.security = { ...base.settings.security, ...(out.settings.security || {}) };
+  out.settings.dutyComp = normalizeDutyComp(out.settings.dutyComp);
+  out.settings.tools = normalizeToolSettings(out.settings.tools);
   if (!Array.isArray(out.settings.markColors) || out.settings.markColors.length !== 6) out.settings.markColors = base.settings.markColors;
   out.staff = out.staff.map((st) => {
     const d = newStaff();

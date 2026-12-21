@@ -3,11 +3,12 @@
 // und über wenige delegierte Ereignis-Listener bedient (kein Listener pro Zelle).
 // Routen-Parameter: m=YYYY-MM, mode=month|quarter|year, role=<Rolle>, all=1 (Ausgeschiedene), sv=abs (Ist/Soll),
 // aus=<ausgeblendete Filter, kommagetrennt – gleiche IDs wie im Kalender>, p=<Person>
-import { h, modal, toast, popover, closePopover, esc, num, field, select, checkbox, input } from '../ui/dom.js';
+import { h, toast, popover, closePopover, esc, num, select, checkbox, input } from '../ui/dom.js';
 import { codePicker, dayDetails, codeChip, statusBadge, editDayNote, markColors } from '../ui/common.js';
 import * as E from '../core/engine.js';
 import * as D from '../core/dates.js';
 import { METRICS } from '../core/model.js';
+import { formatDuration } from '../core/duration.js';
 
 // ---------- UI-Gedächtnis (überlebt das Neu-Rendern, nicht das Neuladen) ----------
 const mem = {
@@ -100,18 +101,6 @@ function setEntry(draft, sid, iso, fn) {
   if (!Number(e.hours)) delete e.hours;
   if (Object.keys(e).length) map[iso] = e; else delete map[iso];
   if (!Object.keys(map).length) delete draft.entries[sid];
-}
-
-/** "+1,5" / "-2" / "1:30" / "−0,75 h" -> Zahl; '' -> 0; ungültig -> NaN */
-export function parseHours(str) {
-  const s = String(str ?? '').trim().replace(/[−–]/g, '-').replace(/\s+|h$|std\.?$/gi, '').replace(',', '.');
-  if (!s) return 0;
-  const m = s.match(/^([+-]?)(\d+):(\d{1,2})$/);
-  let v;
-  if (m) v = (Number(m[2]) + Number(m[3]) / 60) * (m[1] === '-' ? -1 : 1);
-  else v = /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN;
-  if (!isFinite(v) || Math.abs(v) > 24) return NaN;
-  return Math.round(v * 100) / 100;
 }
 
 function fmtHours(v) {
@@ -344,7 +333,7 @@ function buildTable(state, R, rows, groups, meta, showAbs, F) {
     out.push(`<td class="wh${m.cls}${m.school ? ' sf' : ''}">${D.WEEKDAYS_SHORT[m.wd]}</td>`);
   }
   const range = R.mode === 'month' ? 'im Monat' : R.mode === 'quarter' ? 'im Quartal' : 'im Jahr';
-  out.push(`<th class="sum s1" title="Urlaubstage ${range}">U</th><th class="sum s2" title="Krankheitstage ${range}">K</th><th class="sum s3" title="Überstunden ${range} (Summe der ±Stunden)">Ü</th></tr>`);
+  out.push(`<th class="sum s1" title="Urlaubstage ${range}">U</th><th class="sum s2" title="Krankheitstage ${range}">K</th><th class="sum s3" title="Über-/Minusstunden ${range} (Plus und Minus verrechnet, in Stunden)">Ü</th></tr>`);
   out.push('</thead>');
 
   // ----- Personen -----
@@ -393,9 +382,9 @@ function buildTable(state, R, rows, groups, meta, showAbs, F) {
         }
         const hrs = Number(e?.hours) || 0;
         if (hrs) {
-          so += hrs;
+          so = Math.round((so + hrs) * 10000) / 10000;
           inner += `<b class="hr ${hrs > 0 ? 'pos' : 'neg'}">${compact ? (hrs > 0 ? '+' : '−') : fmtHours(hrs)}</b>`;
-          tip.push(`${fmtHours(hrs)} Std.`);
+          tip.push(`${hrs > 0 ? 'Überstunden' : 'Minusstunden'}: ${formatDuration(hrs, { signed: true })}`);
         }
         if (e?.note) { inner += '<i class="nt"></i>'; tip.push('Notiz: ' + e.note); }
         const mk = e?.mark && F.mark ? markById.get(e.mark) : null;
@@ -413,7 +402,7 @@ function buildTable(state, R, rows, groups, meta, showAbs, F) {
         }
         out.push(`<td class="${cls}"${style ? ` style="${style}"` : ''} title="${esc(tip.join('\n'))}">${inner}</td>`);
       }
-      out.push(`<td class="sum s1${sv ? ' v' : ''}">${sv ? num(sv) : ''}</td><td class="sum s2${sk ? ' k' : ''}">${sk ? num(sk) : ''}</td><td class="sum s3${so > 0 ? ' pos' : so < 0 ? ' neg' : ''}">${so ? fmtHours(so) : ''}</td></tr>`);
+      out.push(`<td class="sum s1${sv ? ' v' : ''}">${sv ? num(sv) : ''}</td><td class="sum s2${sk ? ' k' : ''}">${sk ? num(sk) : ''}</td><td class="sum s3${so > 0 ? ' pos' : so < 0 ? ' neg' : ''}"${so ? ` title="${esc(`${nm}: ${formatDuration(so, { signed: true })} (${so > 0 ? 'Überstunden' : 'Minusstunden'} im Zeitraum, Plus und Minus verrechnet)`)}"` : ''}>${so ? fmtHours(so) : ''}</td></tr>`);
       si++;
     }
   }
@@ -581,10 +570,11 @@ function buildLegend(state) {
       h('span.lg-item', h('i.amp.amp-ok.risk.lg-amp'), '⚠ knapp, wenn offene Anfragen genehmigt werden'))),
     h('div.lg-block', h('h3', 'In der Zelle'), h('div.lg-codes',
       h('span.lg-item', h('b.lg-hr.pos', '+1,5'), 'Überstunden'), h('span.lg-item', h('b.lg-hr.neg', '−2'), 'Minusstunden'),
-      h('span.lg-item', h('i.lg-note'), 'Notiz (Maus darauf)'), h('span.lg-item', h('i.lg-sw.lg-dt'), 'hat Notdienst'))),
+      h('span.lg-item', h('i.lg-note'), 'Notiz zu Person & Tag (Maus darauf)'), h('span.lg-item', h('b', 'Ü'), 'Spalte rechts: Summe ± Stunden'), h('span.lg-item', h('i.lg-sw.lg-dt'), 'hat Notdienst'))),
     h('div.lg-block', h('h3', 'Bedienung'), h('p.lg-help',
       'Klick auf ein Feld: Kürzel wählen. Maus gedrückt halten und ziehen: mehrere Tage/Personen auf einmal. ',
-      'Tastatur: Pfeile bewegen, Buchstabe setzt Kürzel (u, k, uv …), Ziffer öffnet ± Stunden, Entf löscht das Kürzel, Enter öffnet die Auswahl. ',
+      'Im Auswahlfenster: Über-/Minusstunden frei eintragen (30 min, 1h, 0,5h, 1:15, -45 min oder Schnellknöpfe) und eine Notiz schreiben – auch für mehrere markierte Felder auf einmal. ',
+      'Tastatur: Pfeile bewegen, Buchstabe setzt Kürzel (u, k, uv …), Ziffer oder + öffnet Überstunden, − öffnet Minusstunden, Entf löscht das Kürzel (Stunden und Notiz bleiben), Enter öffnet die Auswahl. ',
       'Umschalt+1…6 setzt eine Markierung, Umschalt+0 entfernt sie. Bild ↑/↓ wechselt den Monat. ',
       'Zeile „Info“ oder Datum anklicken: Tagesinfo schreiben. Farben und Namen der Markierungen: Einstellungen.')));
 }
@@ -809,18 +799,17 @@ function reposition(pop, anchor) {
   pop.style.top = top + 'px';
 }
 
-function openPicker(cells, anchor) {
+function openPicker(cells, anchor, { focus = null, initial = null } = {}) {
   if (!anchor) return;
-  const { state } = cur;
+  const { state, ctx } = cur;
   const multi = cells.length > 1;
   const curEnt = !multi ? E.entryFor(state, cells[0].st.id, cells[0].iso) : null;
   const curCode = curEnt?.code || null;
   const curMark = multi ? (new Set(cells.map((c) => E.entryFor(state, c.st.id, c.iso)?.mark || '')).size === 1 ? E.entryFor(state, cells[0].st.id, cells[0].iso)?.mark || null : null) : curEnt?.mark || null;
   const pop = codePicker(anchor, state, (code, opt) => {
-    if (opt?.hours) { openHours(cells); return; }
     if (opt && 'mark' in opt) { applyMark(cells, opt.mark); return; }
     applyCode(cells, code);
-  }, { allowHours: true, current: curCode, allowMark: true, currentMark: curMark });
+  }, { allowHours: true, current: curCode, allowMark: true, currentMark: curMark, entry: entryConfig(cells, { focus, initial }) });
   let head;
   if (multi) {
     const persons = new Set(cells.map((c) => c.st.id)).size;
@@ -834,9 +823,60 @@ function openPicker(cells, anchor) {
       ds.planned ? h('span.muted', ` · Plan: ${ds.planned}`) : null,
       !E.isEmployed(c.st, c.iso) ? h('div.warn', 'An diesem Tag nicht beschäftigt.') : null);
   }
-  pop.firstChild.prepend(head);
+  pop.querySelector('.code-picker').prepend(head);
   reposition(pop, anchor);
   armSelClear();
+}
+
+/** Gemeinsamer Wert aller Felder (oder null, wenn unterschiedlich) */
+function common(cells, get) {
+  const vals = new Set(cells.map((c) => get(E.entryFor(cur.state, c.st.id, c.iso) || {})));
+  return vals.size === 1 ? [...vals][0] : null;
+}
+
+/** Stunden & Notiz direkt im Auswahlfenster (codePicker → entryEditor) */
+function entryConfig(cells, { focus, initial }) {
+  const { state, ctx } = cur;
+  const multi = cells.length > 1;
+  // Wie im alten Dialog: bei Mehrfachauswahl nur Tage innerhalb der Beschäftigung
+  const targets = () => cells.filter((c) => E.isEmployed(c.st, c.iso) || !multi);
+  const save = (fn, label) => {
+    const t = targets();
+    if (!t.length) { toast('Die markierten Tage liegen außerhalb der Beschäftigung.', { type: 'warn' }); return; }
+    const inPop = !!document.activeElement?.closest?.('.popover');
+    mem.refocus = !inPop && (document.activeElement === cur.wrap || document.activeElement === document.body);
+    ctx.store.update((draft) => { for (const c of t) setEntry(draft, c.st.id, c.iso, fn); }, `${label}: ${whoWhen(t)}`);
+    reselectLater(cells);
+  };
+  const cfg = {
+    multi: cells.length,
+    hours: common(cells, (e) => Number(e.hours) || 0),
+    note: common(cells, (e) => e.note || ''),
+    focus, initial,
+    onHours: (v) => save((e) => { e.hours = v; }, v ? `${v > 0 ? 'Überstunden' : 'Minusstunden'} ${formatDuration(v, { signed: true })}` : 'Stunden entfernt'),
+    onNote: (text) => save((e) => { e.note = text; }, text ? 'Notiz gespeichert' : 'Notiz gelöscht'),
+    onDone: () => { mem.refocus = true; clearSel(); cur.wrap?.focus({ preventScroll: true }); },
+  };
+  if (ctx.multiPharmacy) {
+    cfg.pharmacy = {
+      options: [{ value: '', label: 'Stamm-Apotheke (Standard)' }, ...state.pharmacies.filter((p) => p.active !== false).map((p) => ({ value: p.id, label: p.name }))],
+      value: common(cells, (e) => e.pharmacyId || '') || '',
+      onChange: (v) => save((e) => { e.pharmacyId = v; }, 'Einsatz-Apotheke'),
+    };
+  }
+  return cfg;
+}
+
+/** Nach dem Neu-Zeichnen die Auswahl wieder anzeigen, solange das Fenster offen ist */
+function reselectLater(cells) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!cur?.wrap || !document.querySelector('.popover')) return;
+    const fresh = cells.map((c) => {
+      const s = cur.rows.findIndex((r) => r.id === c.st.id), d = dayIndex(c.iso);
+      return s >= 0 && d >= 0 ? posToCell({ s, d }) : null;
+    }).filter(Boolean);
+    showSel(fresh);
+  }));
 }
 
 function skipDay(c) {
@@ -896,56 +936,6 @@ function applyMark(cells, markId) {
   }
 }
 
-function openHours(cells, initial = null) {
-  const { state, ctx } = cur;
-  const multi = cells.length > 1;
-  const c0 = cells[0];
-  const ent = multi ? null : E.entryFor(state, c0.st.id, c0.iso);
-  const hoursIn = input({ name: 'hours', inputmode: 'decimal', autocomplete: 'off', placeholder: 'z. B. +1,5  oder  -2  oder  1:30' });
-  hoursIn.value = initial !== null ? initial : ent?.hours ? fmtHours(ent.hours).replace('−', '-') : '';
-  const noteIn = h('textarea.input', { name: 'note', rows: 3, placeholder: 'z. B. Inventur, Botendienst, früher gegangen …' });
-  noteIn.value = ent?.note || '';
-  const err = h('p.danger-text.hidden');
-  let phSel = null;
-  if (ctx.multiPharmacy) {
-    phSel = select([{ value: '', label: 'Stamm-Apotheke (Standard)' }, ...state.pharmacies.filter((p) => p.active !== false).map((p) => ({ value: p.id, label: p.name }))], ent?.pharmacyId || '', { name: 'pharmacyId' });
-  }
-  const body = h('div.stack',
-    multi ? h('p.muted', `Gilt für ${cells.length} markierte Felder (${whoWhen(cells)}). Leere Felder bleiben unverändert.`) : null,
-    field('Überstunden (+) / Minusstunden (−)', hoursIn, 'Komma erlaubt. Die Schicht laut Plan bleibt bestehen – die Stunden werden nur dem Überstundenkonto gutgeschrieben bzw. abgezogen.'),
-    field('Notiz', noteIn),
-    phSel ? field('Einsatz in Apotheke', phSel, 'Für die Besetzung zählt die Person an diesem Tag in dieser Apotheke.') : null,
-    err);
-  const save = () => {
-    const hv = parseHours(hoursIn.value);
-    if (Number.isNaN(hv)) { err.textContent = 'Bitte eine Zahl wie +1,5 oder -2 (höchstens 24) eingeben.'; err.classList.remove('hidden'); hoursIn.focus(); return false; }
-    const note = noteIn.value.trim();
-    const ph = phSel ? phSel.value : undefined;
-    const targets = cells.filter((c) => E.isEmployed(c.st, c.iso) || !multi);
-    mem.refocus = true;
-    ctx.store.update((draft) => {
-      for (const t of targets) setEntry(draft, t.st.id, t.iso, (e) => {
-        if (!multi || hoursIn.value.trim()) e.hours = hv || 0;
-        if (!multi || note) e.note = note;
-        if (ph !== undefined && (!multi || ph)) e.pharmacyId = ph;
-      });
-    }, `${hv ? fmtHours(hv) + ' Std.' : 'Notiz'}: ${whoWhen(targets)}`);
-    return true;
-  };
-  const actions = [{ label: 'Abbrechen', kind: 'ghost' }];
-  if (ent && (ent.hours || ent.note || ent.pharmacyId)) {
-    actions.push({ label: 'Stunden & Notiz entfernen', kind: 'danger', onClick: () => {
-      mem.refocus = true;
-      ctx.store.update((draft) => setEntry(draft, c0.st.id, c0.iso, (e) => { delete e.hours; delete e.note; delete e.pharmacyId; }), `Stunden/Notiz entfernt: ${whoWhen(cells)}`);
-    } });
-  }
-  actions.push({ label: 'Speichern', kind: 'primary', onClick: save });
-  modal({ title: multi ? `± Stunden / Notiz – ${cells.length} Felder` : `± Stunden / Notiz – ${c0.st.name || c0.st.short}, ${D.fmt(c0.iso, { weekday: true })}`, body, actions })
-    .then(() => clearSel());
-  hoursIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (save() !== false) document.querySelector('.modal-backdrop:last-child .modal-actions .btn-ghost')?.click(); } });
-  setTimeout(() => { hoursIn.focus(); const l = hoursIn.value.length; hoursIn.setSelectionRange?.(l, l); }, 60);
-}
-
 // ---------- Tastatur ----------
 function onGridKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -978,7 +968,15 @@ function onGridKey(e) {
     applyMark([cell], nr ? (markColors(cur.state)[nr - 1]?.id || '') : '');
     return;
   }
-  if (/^[0-9+]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); setFocus(p); openHours([cell], e.key === '+' ? '+' : e.key); return; }
+  if (/^[0-9+\-,.]$/.test(e.key) || e.key === '−') {
+    // Ziffer / + → Überstunden, − → Minusstunden: Auswahlfenster mit Stundenfeld öffnen (bei Mehrfachauswahl für alle)
+    e.preventDefault(); e.stopPropagation(); setFocus(p);
+    const sel = selCells.length > 1 ? selCells.map((td) => cellPos(td)).filter(Boolean).map(posToCell) : [cell];
+    if (sel.length === 1) showSel(sel);
+    const init = e.key === '−' ? '-' : e.key === '.' || e.key === ',' ? '0,' : e.key;
+    openPicker(sel, cell.td, { focus: 'hours', initial: init });
+    return;
+  }
   if (e.key.length === 1) {
     const ids = cur.state.codes.map((c) => c.id);
     const lower = (x) => x.toLowerCase();

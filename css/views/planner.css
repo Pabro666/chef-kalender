@@ -268,3 +268,40 @@
 .day-note-input { width: 100%; min-height: 70px; resize: vertical; }
 .day-note-count { font-size: 11.5px; }
 .day-note-actions { display: flex; gap: 6px; align-items: center; }
+
+/* ---------- Über-/Minusstunden & Notiz im Auswahlfenster (common.js entryEditor) ---------- */
+.pe-group { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+.pe-group [hidden] { display: none !important; }
+.pe-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pe-head .code-group-title { margin: 0; }
+.pe-cur { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); }
+.pe-cur.pos { background: var(--c-over-hours); color: #0b3d12; }
+.pe-cur.neg { background: var(--c-minus-hours); color: #9c0006; }
+.pe-row { display: flex; align-items: stretch; gap: 6px; }
+.pe-signs { display: inline-flex; flex: none; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+.pe-sign { border: 0; background: var(--surface); color: var(--text-2); font: 600 12px var(--font); padding: 5px 8px; cursor: pointer; white-space: nowrap; }
+.pe-sign + .pe-sign { border-left: 1px solid var(--border-strong); }
+.pe-sign.pe-plus[aria-pressed="true"] { background: var(--c-over-hours); color: #0b3d12; }
+.pe-sign.pe-minus[aria-pressed="true"] { background: var(--c-minus-hours); color: #9c0006; }
+.pe-hours { flex: 1; min-width: 0; width: auto; padding-top: 5px; padding-bottom: 5px; font-variant-numeric: tabular-nums; }
+.pe-group.is-neg .pe-hours { border-color: color-mix(in srgb, var(--st-under) 55%, var(--border-strong)); }
+.pe-del { flex: none; padding: 2px 7px; }
+.pe-quickrow { display: flex; flex-wrap: wrap; gap: 4px; }
+.pe-quick { border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text); font: 600 11.5px var(--font); padding: 2px 9px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.pe-quick.pos:hover { background: var(--c-over-hours); color: #0b3d12; }
+.pe-quick.neg { color: var(--st-under); }
+.pe-quick.neg:hover { background: var(--c-minus-hours); color: #9c0006; }
+.pe-msg { font-size: 11.5px; color: var(--muted); min-height: 14px; }
+.pe-msg.err { color: var(--st-under); font-weight: 600; }
+.pe-note-title { margin-top: 4px; }
+textarea.input.pe-note { flex: 1; min-width: 0; width: auto; min-height: 44px; height: 52px; padding: 6px 10px; resize: vertical; font-size: 13px; }
+.pe-ph-row { align-items: center; }
+.pe-ph-row .code-group-title { margin: 0; white-space: nowrap; }
+.pe-ph { flex: 1; min-width: 0; }
+[data-theme="dark"] .pe-sign.pe-plus[aria-pressed="true"], [data-theme="dark"] .pe-cur.pos { color: #0b3d12; }
+@media (max-width: 480px) {
+  .pe-sign { padding: 6px 7px; }
+  .pe-quick { padding: 4px 10px; }
+}
+/* Notiz-Dreieck in der Zelle etwas deutlicher */
+.pl-table .nt { border-top-width: 9px; border-right-width: 9px; }
