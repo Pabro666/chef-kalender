@@ -3,6 +3,7 @@
 // Passwort & Sicherheit, Apotheken, Feiertage & Brauchtum, Daten & Sicherung, Über.
 import { h, modal, confirmDialog, toast, field, input, select, checkbox, download, pickFile, num } from '../ui/dom.js';
 import { codeChip } from '../ui/common.js';
+import { chooseDataFolder } from './folder.js';
 import * as D from '../core/dates.js';
 import * as E from '../core/engine.js';
 import { uid, DEFAULT_TARGETS, DEFAULT_CODES, DEFAULT_MARK_COLORS, THEME_PRESETS, CALENDAR_COLOR_VARS, STATUS_COLOR_VARS } from '../core/model.js';
@@ -981,15 +982,23 @@ function renderData(root, ctx) {
 
   let fileCard;
   if (store.fileSyncSupported()) {
-    fileCard = card('Automatische Sicherungsdatei auf der Festplatte',
-      explain('Edge speichert jede Änderung automatisch zusätzlich in diese Datei, z.B. im OneDrive-Ordner. So hast du immer eine aktuelle Kopie außerhalb des Browsers – auch wenn der Browser-Speicher einmal gelöscht wird.'),
+    const loc = store.dataLocation?.();
+    const pickFolder = async () => {
+      try { const r = await chooseDataFolder(store); if (r) toast(r === 'load' ? 'Daten aus dem Ordner geladen.' : 'Ordner verbunden – jede Änderung wird dort gespeichert.', { type: 'success', timeout: 5000 }); }
+      catch (e) { toast(String(e.message || e), { type: 'error' }); }
+      ctx.refresh();
+    };
+    fileCard = card('Datenordner auf deinem Laufwerk',
+      explain('Der Chef-Kalender speichert jede Änderung automatisch in die Datei „chef-kalender-daten.json“ in deinem Ordner (z. B. D:, Netzlaufwerk oder OneDrive). Beim Öffnen fragt er, falls noch kein Ordner gewählt ist. Mit Passwortschutz ist die Datei verschlüsselt.'),
+      store.folderPickerSupported?.() ? h('div.row.set-actions', h('button.btn.btn-gold', { type: 'button', onclick: pickFolder }, info.file ? '📁 Anderen Datenordner wählen …' : '📁 Datenordner wählen …')) : null,
       info.file
         ? h('div.stack',
-          h('p', '✅ Verbunden mit ', h('strong', info.fileName || 'Datei'), info.fileAt ? ` – zuletzt geschrieben ${fmtDateTime(info.fileAt)}` : ''),
+          h('p', '✅ Verbunden mit ', loc?.folderName ? h('span', 'Ordner ', h('strong', loc.folderName), ' → ') : null, h('strong', info.fileName || 'Datei'), info.fileAt ? ` – zuletzt geschrieben ${fmtDateTime(info.fileAt)}` : ''),
+          info.fileConflict ? h('p.warn', '⚠ Die Datei wurde woanders geändert. ', h('button.btn.btn-small', { type: 'button', onclick: async () => { await store.resolveFileConflict('load'); ctx.refresh(); } }, 'Datei laden'), ' ', h('button.btn.btn-small', { type: 'button', onclick: async () => { await store.resolveFileConflict('overwrite'); ctx.refresh(); } }, 'Meine Version speichern')) : null,
           info.fileNeedsPermission ? h('p.warn', '⚠ Edge braucht deine Erlaubnis, um in die Datei zu schreiben.', ' ', h('button.btn.btn-small', { type: 'button', onclick: async () => { await store.grantFilePermission(); ctx.refresh(); } }, 'Erlauben')) : null,
           info.fileError ? h('p.danger-text', 'Fehler beim Schreiben: ' + info.fileError) : null,
           h('div.row.set-actions',
-            h('button.btn', { type: 'button', onclick: async () => { try { await store.chooseFile(); toast('Neue Sicherungsdatei verbunden.', { type: 'success' }); } catch (e) { if (e?.name !== 'AbortError') toast(String(e.message || e), { type: 'error' }); } ctx.refresh(); } }, 'Andere Datei wählen …'),
+            h('button.btn', { type: 'button', onclick: async () => { try { await store.chooseFile(); toast('Neue Sicherungsdatei verbunden.', { type: 'success' }); } catch (e) { if (e?.name !== 'AbortError') toast(String(e.message || e), { type: 'error' }); } ctx.refresh(); } }, 'Einzelne Datei wählen …'),
             h('button.btn.btn-ghost', { type: 'button', onclick: async () => { await store.disconnectFile(); toast('Sicherungsdatei getrennt.'); ctx.refresh(); } }, 'Trennen')))
         : h('div.row.set-actions',
           h('button.btn.btn-primary', { type: 'button', onclick: async () => { try { await store.chooseFile(); toast('Sicherungsdatei angelegt – ab jetzt wird jede Änderung dort mitgespeichert.', { type: 'success', timeout: 5000 }); } catch (e) { if (e?.name !== 'AbortError') toast(String(e.message || e), { type: 'error' }); } ctx.refresh(); } }, '📁 Neue Sicherungsdatei anlegen …'),

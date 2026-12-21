@@ -61,3 +61,11 @@ Auf PC 1 exportieren (oder die Sicherungsdatei nutzen), auf PC 2 die App öffnen
   - Der **Wiederherstellungscode** wird nur einmal angezeigt: ausdrucken und sicher (z. B. im Tresor) aufbewahren. **Ohne Passwort und ohne Code sind die Daten unwiederbringlich verloren.**
   - Automatische Sperre nach 5–60 Minuten ohne Eingabe; 🔒 oben rechts sperrt sofort.
   - Sicherungen können verschlüsselt (empfohlen) oder unverschlüsselt exportiert werden. Ausdrucke/PDFs sind nicht geschützt.
+
+## 8. Datenordner auf dem Laufwerk
+
+- Beim Öffnen in Edge fragt der Chef-Kalender: **„Wo sollen deine Daten gespeichert werden?“** → „📁 Ordner wählen …“. Dort entsteht die Datei `chef-kalender-daten.json`; jede Änderung wird automatisch hineingeschrieben (mit Passwortschutz verschlüsselt).
+- Liegt im Ordner schon eine Chef-Kalender-Datei, kannst du sie laden oder mit den Browser-Daten überschreiben.
+- Nach einem Neustart von Edge kann einmal „✔ Zugriff erlauben“ nötig sein (Browser-Regel). Bietet Edge „Bei jedem Besuch zulassen“ an, das wählen.
+- Wurde die Datei an einem anderen PC geändert, lädt der Chef-Kalender den neuen Stand beim Öffnen automatisch. Gibt es einen Konflikt, fragt er, welche Version gelten soll.
+- Ordner ändern: Einstellungen → Daten & Sicherung → „Anderen Datenordner wählen …“.

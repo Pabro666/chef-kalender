@@ -16,6 +16,7 @@ import events from './views/events.js';
 import settings from './views/settings.js';
 import tools from './views/tools.js';
 import onboarding from './views/onboarding.js';
+import folderView from './views/folder.js';
 import lockScreen from './views/lock.js';
 
 export const VIEWS = [dashboard, planner, calendar, staffing, staff, accounts, duties, events, tools, settings];
@@ -140,7 +141,70 @@ function renderMain() {
   }
 }
 
+// ---------- Datenordner auf dem Laufwerk ----------
+// Beim Öffnen: Ist noch kein Ordner gewählt, wird gefragt, wo die Daten gespeichert werden sollen.
+// Nach einem Browser-Neustart muss der Zugriff ggf. mit einem Klick erneut erlaubt werden.
+let folderGate = null; // 'choose' | 'permission' | null
+const FOLDER_SKIP_KEY = 'chefkalender_folder_skip';
+async function decideFolderGate() {
+  const st = await store.fileAccessState();
+  if (st === 'granted') { folderGate = null; await store.syncFromFile(); return; }
+  if (st === 'prompt' || st === 'denied') { folderGate = 'permission'; return; }
+  let skipped = false;
+  try { skipped = sessionStorage.getItem(FOLDER_SKIP_KEY) === '1'; } catch { /* egal */ }
+  folderGate = st === 'none' && store.folderPickerSupported() && !skipped ? 'choose' : null;
+}
+function renderFolder() {
+  const root = $('#app');
+  clear(root);
+  header = null; nav = null; main = null;
+  document.title = 'Datenordner · Chef-Kalender';
+  folderView.render(root, {
+    store,
+    mode: folderGate,
+    done: (how) => {
+      folderGate = null;
+      route = parseHash();
+      render();
+      if (how === 'load') toast('Daten aus deinem Ordner geladen.', { type: 'success' });
+      else toast('Ordner verbunden – jede Änderung wird automatisch dort gespeichert.', { type: 'success', timeout: 5000 });
+    },
+    skip: () => {
+      try { sessionStorage.setItem(FOLDER_SKIP_KEY, '1'); } catch { /* egal */ }
+      folderGate = null;
+      render();
+      toast('Die Daten werden diesmal nur im Browser gespeichert. Beim nächsten Öffnen wird wieder nach dem Ordner gefragt.', { timeout: 7000 });
+    },
+  });
+}
+
+let conflictOpen = false;
+async function showFileConflict() {
+  if (conflictOpen || store.needsUnlock()) return;
+  conflictOpen = true;
+  const v = await modal({
+    title: 'Die Datei wurde woanders geändert',
+    body: h('div',
+      h('p', 'Die Datei in deinem Datenordner wurde inzwischen an einem anderen PC (oder in einem anderen Fenster) geändert.'),
+      h('p', 'Welche Daten sollen gelten? Die andere Version geht dabei verloren.')),
+    actions: [
+      { label: 'Später', kind: 'ghost', value: null },
+      { label: 'Meine Version speichern (Datei überschreiben)', kind: 'ghost', value: 'overwrite' },
+      { label: 'Datei laden', kind: 'primary', value: 'load' },
+    ],
+  });
+  conflictOpen = false;
+  if (v) await store.resolveFileConflict(v);
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || folderGate || store.needsUnlock()) return;
+  if (await store.checkFileChanged()) {
+    if (await store.syncFromFile()) toast('Neuer Stand aus deinem Datenordner geladen.', { type: 'success' });
+  }
+});
+
 function render() {
+  if (folderGate) { renderFolder(); return; }
   if (store.needsUnlock()) { renderLock(); return; } // vor der Ersteinrichtung prüfen – sonst würden Daten überschrieben!
   lockShown = false;
   if (store.isEmpty()) { renderOnboarding(); return; }
@@ -176,6 +240,7 @@ function renderLock() {
       lastActivity = Date.now();
       lastSettingsYear = store.get()?.settings?.year ?? null;
       route = parseHash();
+      store.applyPendingFile();
       buildShell();
       render();
       if (passwordChanged) toast('Neues Passwort gespeichert.', { type: 'success' });
@@ -260,6 +325,7 @@ store.subscribe((s, meta) => {
   renderQueued = true;
   requestAnimationFrame(() => {
     renderQueued = false;
+    if (folderGate) return;
     if (store.needsUnlock()) { if (!lockShown) renderLock(); return; }
     if (store.isEmpty()) return;
     if (lockShown) return; // Sperrbildschirm schließt sich nur über „Entsperren“
@@ -268,6 +334,7 @@ store.subscribe((s, meta) => {
   });
   if (meta && (meta.undo || meta.redo)) toast(meta.label, { timeout: 1800 });
   if (meta?.blocked) toast(meta.label, { type: 'warn', timeout: 2500 });
+  if (meta?.fileConflict) showFileConflict();
 });
 
 // Theme
@@ -304,6 +371,8 @@ async function start() {
   await store.load();
   lastSettingsYear = store.get()?.settings?.year ?? null;
   route = parseHash();
+  applyTheme();
+  try { await decideFolderGate(); } catch (e) { console.warn('Datenordner', e); folderGate = null; }
   applyTheme();
   render();
   // Service Worker – nur für diesen Ordner (Scope ./), damit andere Apps unter derselben Domain unberührt bleiben.

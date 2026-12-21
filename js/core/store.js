@@ -364,6 +364,8 @@ export async function chooseFile() {
   });
   fileHandle = handle;
   await idbSet('fileHandle', handle);
+  writeSyncInfo({ folderName: null, lastModified: 0 });
+  forceNextWrite = true;
   await writeFile();
   emit({ label: 'Sicherungsdatei verbunden', silent: true });
 }
@@ -374,12 +376,15 @@ export async function openFile({ askPassword } = {}) {
   const next = await parseImportAsync(await file.text(), askPassword);
   fileHandle = handle;
   await idbSet('fileHandle', handle);
+  writeSyncInfo({ folderName: null });
   replace(next, 'Daten aus Datei geladen');
+  await rememberFileVersion();
 }
 
 export async function disconnectFile() {
   fileHandle = null;
   await idbSet('fileHandle', null);
+  ls.del(KEY_FILESYNC);
   emit({ label: 'Sicherungsdatei getrennt', silent: true });
 }
 
@@ -393,22 +398,172 @@ async function writeFile() {
       emit({ label: 'Dateizugriff bestätigen', silent: true });
       return;
     }
+    // Wurde die Datei inzwischen woanders geändert (z. B. an einem anderen PC)? Dann NICHT still überschreiben.
+    if (!forceNextWrite && await fileChangedElsewhere()) {
+      lastSaveInfo = { ...lastSaveInfo, fileConflict: true };
+      emit({ label: 'Datei wurde woanders geändert', fileConflict: true, silent: true });
+      return;
+    }
+    forceNextWrite = false;
     // Bei Passwortschutz IMMER verschlüsselt in die Datei
     const text = sec.vault ? await exportJSONAsync({ encrypted: true }) : exportJSON({ encrypted: false });
     const w = await fileHandle.createWritable();
     await w.write(text);
     await w.close();
-    lastSaveInfo = { ...lastSaveInfo, fileAt: new Date().toISOString(), fileNeedsPermission: false };
+    await rememberFileVersion();
+    lastSaveInfo = { ...lastSaveInfo, fileAt: new Date().toISOString(), fileNeedsPermission: false, fileConflict: false, fileError: null };
   } catch (e) {
     lastSaveInfo = { ...lastSaveInfo, fileError: String(e) };
+    emit({ label: 'Speichern in Datei fehlgeschlagen', silent: true });
   }
 }
 
 export async function grantFilePermission() {
   if (!fileHandle) return false;
   const p = await fileHandle.requestPermission({ mode: 'readwrite' });
-  if (p === 'granted') { await writeFile(); emit({ label: 'Dateizugriff erteilt', silent: true }); return true; }
+  if (p === 'granted') {
+    lastSaveInfo = { ...lastSaveInfo, fileNeedsPermission: false };
+    await syncFromFile();
+    await writeFile();
+    emit({ label: 'Dateizugriff erteilt', silent: true });
+    return true;
+  }
   return false;
+}
+
+// ---------- Datenordner (Ordner wählen → Datei chef-kalender-daten.json darin) ----------
+// Die Datei auf dem Laufwerk ist die maßgebliche Ablage. Der Browser hält nur eine Arbeitskopie.
+export const DATA_FILE_NAME = 'chef-kalender-daten.json';
+const KEY_FILESYNC = STORAGE_PREFIX + 'filesync_v1';
+let forceNextWrite = false;
+let pendingFileText = null; // Datei-Inhalt, der erst nach dem Entsperren übernommen werden kann
+
+export const folderPickerSupported = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+
+function readSyncInfo() { try { return JSON.parse(ls.get(KEY_FILESYNC) || 'null') || {}; } catch { return {}; } }
+function writeSyncInfo(o) { try { ls.set(KEY_FILESYNC, JSON.stringify({ ...readSyncInfo(), ...o })); } catch { /* egal */ } }
+
+async function rememberFileVersion() {
+  try { const f = await fileHandle.getFile(); writeSyncInfo({ lastModified: f.lastModified, size: f.size }); } catch { /* egal */ }
+}
+async function fileChangedElsewhere() {
+  try {
+    const f = await fileHandle.getFile();
+    const info = readSyncInfo();
+    if (!info.lastModified) return false; // noch nie geschrieben → nichts zu vergleichen
+    return f.size > 0 && f.lastModified > info.lastModified + 1000;
+  } catch { return false; }
+}
+
+/** Status für die Oberfläche: 'unsupported' | 'none' | 'prompt' | 'granted' | 'denied' */
+export async function fileAccessState() {
+  if (!folderPickerSupported() && !fileSyncSupported()) return 'unsupported';
+  if (!fileHandle) return 'none';
+  try { return (await fileHandle.queryPermission({ mode: 'readwrite' })) || 'prompt'; } catch { return 'prompt'; }
+}
+
+export function dataLocation() {
+  const i = readSyncInfo();
+  return fileHandle ? { fileName: fileHandle.name, folderName: i.folderName || null } : null;
+}
+
+/** Schritt 1: Ordner wählen lassen. Liefert, ob dort schon eine Chef-Kalender-Datei liegt. */
+export async function pickDataFolder() {
+  const dir = await window.showDirectoryPicker({ id: 'chefkalender-daten', mode: 'readwrite', startIn: 'documents' });
+  if ((await dir.requestPermission?.({ mode: 'readwrite' })) === 'denied') throw new Error('Ohne Schreibzugriff kann der Chef-Kalender dort nicht speichern.');
+  let handle = null, existing = null;
+  try {
+    handle = await dir.getFileHandle(DATA_FILE_NAME);
+    const f = await handle.getFile();
+    if (f.size > 0) existing = { lastModified: f.lastModified, size: f.size, encrypted: isEncryptedBackup(await f.text()) };
+  } catch { handle = null; }
+  return { dir, handle, existing, folderName: dir.name };
+}
+
+/**
+ * Schritt 2: Ordner übernehmen.
+ * mode 'load' = vorhandene Datei laden (sie ersetzt die Daten im Browser),
+ * mode 'save' = Daten aus dem Browser in die Datei schreiben (eine vorhandene Datei wird überschrieben).
+ */
+export async function useDataFolder(pick, { mode = 'save', askPassword } = {}) {
+  const handle = pick.handle || await pick.dir.getFileHandle(DATA_FILE_NAME, { create: true });
+  fileHandle = handle;
+  await idbSet('fileHandle', handle);
+  writeSyncInfo({ folderName: pick.folderName, lastModified: 0 });
+  if (mode === 'load') {
+    const f = await handle.getFile();
+    await applyFileText(await f.text(), { askPassword });
+    await rememberFileVersion();
+  } else {
+    forceNextWrite = true;
+    await writeFile();
+  }
+  emit({ label: 'Datenordner verbunden', silent: true });
+}
+
+/** Übernimmt einen Datei-Inhalt (verschlüsselt oder nicht) als aktuellen Stand. */
+async function applyFileText(text, { askPassword } = {}) {
+  const vault = C.parseVaultText(text);
+  if (vault) {
+    // Verschlüsselte Datei: Tresor übernehmen → Sperrbildschirm, Entsperren mit dem Passwort der Datei
+    await flushPending();
+    const { exportedAt, ...clean } = JSON.parse(text);
+    ls.set(KEY_VAULT, JSON.stringify(clean));
+    ls.del(KEY_STATE);
+    state = null;
+    sec = { vault: C.parseVaultText(JSON.stringify(clean)), dek: null, role: null, via: null, failures: 0 };
+    undoStack.length = 0; redoStack.length = 0;
+    pendingFileText = null;
+    emit({ label: 'Daten aus Datei geladen', security: true, replace: true, silent: true });
+    return;
+  }
+  const next = parseImport(text);
+  if (needsUnlock()) { pendingFileText = text; return; } // nach dem Entsperren übernehmen
+  if (isReadOnly()) return;
+  replace(next, 'Daten aus der Datei auf dem Laufwerk geladen');
+  void askPassword;
+}
+
+/** Beim Start/Freigeben: Ist die Datei neuer als unser Stand (anderer PC), wird sie geladen. */
+export async function syncFromFile() {
+  if (!fileHandle) return false;
+  try {
+    if ((await fileHandle.queryPermission({ mode: 'readwrite' })) !== 'granted') return false;
+    const f = await fileHandle.getFile();
+    if (!f.size) return false;
+    const info = readSyncInfo();
+    const localEmpty = isEmpty();
+    if (!localEmpty && info.lastModified && f.lastModified <= info.lastModified + 1000) return false;
+    if (!localEmpty && !info.lastModified) return false; // alte Verbindung ohne Vergleichswert → Browser-Stand gilt
+    await applyFileText(await f.text());
+    await rememberFileVersion();
+    return true;
+  } catch (e) {
+    console.warn('Datei lesen', e);
+    return false;
+  }
+}
+
+/** Nach dem Entsperren: zurückgehaltenen Datei-Stand übernehmen */
+export function applyPendingFile() {
+  if (pendingFileText === null || needsUnlock() || isReadOnly()) return false;
+  const text = pendingFileText; pendingFileText = null;
+  try { replace(parseImport(text), 'Daten aus der Datei auf dem Laufwerk geladen'); return true; } catch { return false; }
+}
+
+/** Konflikt lösen: 'load' = Datei laden, 'overwrite' = eigenen Stand in die Datei schreiben */
+export async function resolveFileConflict(choice) {
+  if (!fileHandle) return;
+  if (choice === 'load') {
+    const f = await fileHandle.getFile();
+    await applyFileText(await f.text());
+    await rememberFileVersion();
+  } else {
+    forceNextWrite = true;
+    await writeFile();
+  }
+  lastSaveInfo = { ...lastSaveInfo, fileConflict: false };
+  emit({ label: 'Konflikt gelöst', silent: true });
 }
 
 // ---------- Mini-IndexedDB (nur für den Datei-Handle) ----------
@@ -664,3 +819,10 @@ export const security = {
   /** Hilfen für die Oberfläche */
   looksLikeRecoveryCode: C.looksLikeRecoveryCode,
 };
+
+/** true, wenn die Datei auf dem Laufwerk seit unserem letzten Speichern woanders geändert wurde */
+export async function checkFileChanged() {
+  if (!fileHandle) return false;
+  try { if ((await fileHandle.queryPermission({ mode: 'readwrite' })) !== 'granted') return false; } catch { return false; }
+  return fileChangedElsewhere();
+}
